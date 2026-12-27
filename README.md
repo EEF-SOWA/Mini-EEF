@@ -1,57 +1,127 @@
 # Mini-EEF
 
-독자적인 VA 기반 VST3 instrument입니다. 네 개의 오실레이터(Saw/Square는 PolyBLEP 대역 제한, Triangle/Sine), Noise, ADSR, 최대 8-voice unison, 안정화 LPF/HPF/BPF, 모노/폴리 MIDI 음성, 4-slot modulation matrix(FM/AM 포함), LFO tempo-sync·key tracking, 드라이브/DC blocker, 1x/2x/4x oversampling, delay/chorus/reverb, APVTS 상태 저장을 포함합니다. 오실레이터·필터·이펙트 파라미터는 호스트 자동화와 프리셋 저장을 지원합니다.
+**English** | [한국어](README.ko.md)
 
-문서와 저장소 이름은 Mini-EEF입니다. 현재 Release VST3 번들 파일명은 여전히 `EEF-JP8000.vst3`입니다. 이 파일명은 서드파티 제품명과 겹치므로, 번들 rename는 이 문서 수정과 분리한 작업입니다.
+Mini-EEF is a polyphonic virtual-analog synthesizer by EON Audio, built with
+JUCE. It has four band-limited oscillators, up to eight unison layers per
+voice, a multimode filter with its own envelope, a four-slot modulation
+matrix, and delay, chorus and reverb on one screen.
 
-UI는 독자적인 다크 메탈 패널과 따뜻한 포인터/눈금 노브를 사용하는 아날로그 하드웨어 작업 흐름으로 구성했습니다. VCO A/B, VOICE/UNISON, AMP ENVELOPE, FILTER/OUTPUT, MODULATION, GLOBAL FX를 한 화면에 배치해 사운드 설계 중 페이지 전환을 최소화합니다.
+![Mini-EEF panel](docs/mini-eef-ui.png)
 
-## 공장 프리셋
+The plug-in currently appears in hosts as `EEF-JP8000`.
 
-`Presets/`에 `.eonpreset` 34개가 있습니다. 목록은 `FactoryPresets::names()`에서 생성됩니다. 공장 프리셋을 추가하거나 이름을 바꾸면 두 목록을 맞춰 `ExportFactoryPresets`를 다시 돌려 파일을 갱신해야 합니다.
+## Formats and requirements
 
-대표 패치: Init, Supersaw Pad, Trance Pluck, Arena Lead, Sub Mono Bass, Acid Bass. Init은 등록된 모든 자동화 파라미터를 각 기본값으로 되돌립니다. 나머지 이름은 `Presets/` 파일명이 기준입니다.
+- macOS, built from source. There is no binary release.
+- VST3, AU, and Standalone
+- CMake 3.22 or later and a C++20 compiler (Xcode command line tools)
+- JUCE 8.0.14, downloaded by CMake unless you pass a local copy
+- Python 3, optional, for the numeric DSP test
 
-## 빌드
+A default build targets the architecture and macOS version of the build
+machine. Set `CMAKE_OSX_ARCHITECTURES` and `CMAKE_OSX_DEPLOYMENT_TARGET` for
+other targets.
 
-JUCE 8.0.14 소스를 네트워크로 가져오도록 기본 설정되어 있습니다.
+## Controls
+
+| Section | Controls |
+| --- | --- |
+| Oscillator 1 | Wave, level, coarse (±24 st), fine (±100 ct), phase, pan, pulse width |
+| OSC 2, 3, 4 | The same controls in compact rows. The lamp is lit while the oscillator level is above zero |
+| Voice, unison, mix | Poly or mono, 1 to 8 unison layers, detune, spread, phase, drift, voice variance, noise, sub, sync, AM depth |
+| Amp envelope, filter envelope | Attack, decay, sustain, release for each, amp curve, bipolar filter amount |
+| Filter, output | LPF, HPF, BPF or LPF24, cutoff, resonance, filter drive, drive curve and amount, amp saturation, output |
+| Modulation | LFO shape, rate, cutoff and pitch depth, velocity, four matrix amounts |
+| Global FX | Wet, delay time, feedback and width, chorus depth, rate and mix, reverb mix and modulation |
+| Header | Live value readout, oversampling quality (1x, 2x, 4x, 8x), factory patch, INIT, SAVE, LOAD, output meter with peak hold |
+
+Point at a dial to see its value in the header. While you drag, the dial's own
+caption also shows the value. Double-click a dial to reset it.
+
+## Architecture
+
+| Part | Implementation |
+| --- | --- |
+| Voices | 16 voices with sample-offset note on and off, pitch bend (±2 st) and CC64 sustain |
+| Oscillators | Saw, Square, Triangle, Sine and Analog. Saw and square edges are band-limited with a BLEP step-residual table |
+| Filter | Per-voice TPT state-variable filter with optional input drive |
+| Modulation matrix | Sources: LFO, amp envelope, velocity, oscillator 1, filter envelope. Destinations: pitch, cutoff, amp, oscillator 2 FM, PWM |
+| Signal path | Oscillators > filter > amp > chorus, delay, reverb > drive > amp saturation > soft limiter |
+| Oversampling | Applied to the drive, saturation and limiter stages |
+| Audio thread | No allocation, locks, file access or UI calls in `processBlock` by design |
+
+[`DESIGN.md`](DESIGN.md) has the full design notes, in Korean.
+
+## Presets
+
+The PATCH menu holds 34 factory presets, Init included. The same presets are in
+`Presets/` as `.eonpreset` files. SAVE and LOAD use that format. Init returns
+every parameter to its default.
+
+After you change a factory preset, export the files again:
 
 ```sh
-cmake -B Build
-cmake --build Build --config Release
+cmake --build Build --target EonMiniEEF_FactoryPresetExport
+Build/EonMiniEEF_FactoryPresetExport
 ```
 
-오프라인 환경에서는 로컬 JUCE 경로를 지정할 수 있습니다.
+## Build and test
 
 ```sh
-cmake -B Build -DJUCE_SOURCE_DIR=/path/to/JUCE
+cmake -B Build -DCMAKE_BUILD_TYPE=Release
+cmake --build Build --parallel 4
+ctest --test-dir Build --output-on-failure
 ```
 
-실시간 `processBlock`에는 할당, 파일 I/O, mutex, UI 호출을 넣지 않았습니다. MIDI 입력은 Note On/Off와 velocity만 처리합니다. 출시 전에는 44.1–192 kHz, 가변 block size, MIDI sample-offset 정확성, aliasing/NaN/DC 검사와 `pluginval --strictness-level 5`를 CI에서 수행해야 합니다.
-
-## 검증
+To build offline, add `-DJUCE_SOURCE_DIR=/path/to/JUCE` to the first command.
+The plug-ins are written to `Build/EonMiniEEF_artefacts/Release/`. The build
+does not install them. Copy the bundles you need:
 
 ```sh
-./scripts/run_pluginval.sh
+cp -R Build/EonMiniEEF_artefacts/Release/VST3/EEF-JP8000.vst3 ~/Library/Audio/Plug-Ins/VST3/
+cp -R Build/EonMiniEEF_artefacts/Release/AU/EEF-JP8000.component ~/Library/Audio/Plug-Ins/Components/
 ```
 
-`pluginval` 실행 파일이 PATH에 없으면 `PLUGINVAL_BIN=/path/to/pluginval`로 지정합니다. strictness 기본값은 5이며 `PLUGINVAL_STRICTNESS`로 바꿉니다. CI의 `macos` job은 macOS에서 Release VST3를 빌드한 뒤 같은 스크립트를 실행합니다.
-
-DSP 수치 스모크 테스트(파형 유한값/DC, TPT 필터 안정성, 대표 unison 루프)는 외부 패키지 없이 실행할 수 있습니다. CI의 `dsp-sanity` job이 같은 명령을 Ubuntu에서 돕니다.
+Validate the formats. `auval` needs the AU installed first:
 
 ```sh
-python3 scripts/run_dsp_sanity.py
+pluginval --strictness-level 10 --validate Build/EonMiniEEF_artefacts/Release/VST3/EEF-JP8000.vst3
+auval -v aumu MnEf EEFL
 ```
 
-## 공장 프리셋 내보내기
+Render the panel at any supported size:
 
 ```sh
-cmake --build build --config Release --target EonMiniEEF_FactoryPresetExport
-build/EonMiniEEF_FactoryPresetExport
+Build/EonMiniEEF_UISnapshotAt 1320 860 panel.png
 ```
 
-내보내기는 목록 길이가 `FactoryPresets::names()`와 다르면 실패합니다. 새 파라미터를 추가한 경우 저장된 `.eonpreset`가 그 파라미터를 담지 않으므로, `getParameters()`에 추가한 파라미터가 있으면 재생성이 필요합니다.
+## Validation
 
-## 라이선스
+Checked on 2026-12-27 with a local Release build on macOS 15.8 (Apple M1 Pro,
+`arm64`):
 
-GPL-3.0. 공개 저장소가 JUCE를 소스로 가져오므로, JUCE 상업 라이선스가 없다는 가정으로 GPL-3.0을 붙였습니다. 상업 라이선스가 있으면 이 파일은 맞지 않습니다.
+| Gate | Result |
+| --- | --- |
+| CTest: preset state and audio, real-time contract, numeric DSP, waveform harmonics, MIDI, editor layout | 6 of 6 passed |
+| `pluginval` 1.0.4, strictness 10, VST3 | Passed |
+| `pluginval` 1.0.4, strictness 10, AU | Passed |
+| `auval -v aumu MnEf EEFL` | Passed |
+
+These gates do not cover DAW sessions or listening tests.
+
+## License
+
+Mini-EEF is free software under the GNU General Public License v3.0. See
+[`LICENSE`](LICENSE). JUCE 8 is not included in this repository. CMake
+downloads it, and this project uses it under its AGPLv3 option.
+
+## Known limitations
+
+- There are no prebuilt, signed or notarized binaries.
+- Matrix source and destination, LFO sync and division, and filter key
+  tracking have no panel control. Set them through host automation or presets.
+- The PATCH menu shows Init when the editor opens, even if the session restored
+  another sound.
+- Aftertouch, MIDI Learn and other MIDI CC mappings are not supported.
+- Windows and Linux builds are not tested. AAX is not included.

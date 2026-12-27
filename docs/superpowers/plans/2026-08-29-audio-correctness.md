@@ -55,7 +55,7 @@
 **Files:**
 - Verify all changed files above; no source additions.
 
-- [ ] Configure a fresh `Build-Quality-Audit` Release tree using `/Users/sungha/JUCE`.
+- [ ] Configure a fresh `Build-Quality-Audit` Release tree using `/path/to/JUCE`.
 - [ ] Build all targets and run `ctest --test-dir Build-Quality-Audit -C Release --output-on-failure`.
 - [ ] Run pluginval strictness 5 against the fresh VST3 artifact.
 - [ ] Run independent spec-compliance and code-quality review; resolve every Critical or Important item and rerun affected checks.

@@ -17,8 +17,8 @@ else()
 endif()
 
 juce_add_plugin(EonMiniEEF
-    COMPANY_NAME "EEF LABs"
-    COMPANY_COPYRIGHT "Copyright (c) 2026 EEF LABs"
+    COMPANY_NAME "EON Audio"
+    COMPANY_COPYRIGHT "Copyright (c) 2026 EON Audio"
     BUNDLE_ID com.eeflabs.eefjp8000
     IS_SYNTH TRUE
     IS_MIDI_EFFECT FALSE
@@ -158,3 +158,11 @@ target_link_libraries(EonMiniEEF_MidiContract PRIVATE EonMiniEEF juce::juce_audi
 add_test(NAME midi_contract COMMAND $<TARGET_FILE:EonMiniEEF_MidiContract>)
 set_tests_properties(wave_harmonic_baseline PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
+# Editor geometry, caption fit and value text at every supported window size.
+add_executable(EonMiniEEF_EditorContract tools/EditorContract.cpp)
+target_compile_features(EonMiniEEF_EditorContract PRIVATE cxx_std_20)
+target_compile_definitions(EonMiniEEF_EditorContract PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+target_include_directories(EonMiniEEF_EditorContract PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/EonMiniEEF_artefacts/JuceLibraryCode)
+target_link_libraries(EonMiniEEF_EditorContract PRIVATE EonMiniEEF juce::juce_audio_utils juce::juce_dsp)
+add_test(NAME editor_contract COMMAND $<TARGET_FILE:EonMiniEEF_EditorContract>)

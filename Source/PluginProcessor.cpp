@@ -678,6 +678,7 @@ public:
     void resetForStateLoad() noexcept
     {
         env.reset();
+        filterEnv.reset();
         setKeyDown (false);
         setSustainPedalDown (false);
         setSostenutoPedalDown (false);
@@ -1659,7 +1660,14 @@ struct NoteOnlySynthesiser final : juce::Synthesiser
                 startSample = eventSample;
             }
 
-            handleNoteEventNoLock (metadata.getMessage());
+            // Unsupported events are dropped before getMessage(), which heap-allocates SysEx.
+            if (metadata.numBytes == 3 && metadata.data != nullptr)
+            {
+                const auto status = metadata.data[0] & 0xf0;
+                if (status == 0x80 || status == 0x90 || status == 0xe0
+                    || (status == 0xb0 && metadata.data[1] == 64))
+                    handleNoteEventNoLock (metadata.getMessage());
+            }
             ++event;
         }
 

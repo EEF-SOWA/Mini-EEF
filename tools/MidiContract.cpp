@@ -1,8 +1,16 @@
 #include <JuceHeader.h>
 #include "../Source/PluginProcessor.h"
+#include <atomic>
 #include <cmath>
+#include <cstddef>
+#include <cstdlib>
 #include <iostream>
+#include <new>
 #include <string>
+
+#if defined(__APPLE__)
+ #include <malloc/malloc.h>
+#endif
 
 // Headless contract for the sample-offset MIDI path in NoteOnlySynthesiser.
 // Wheel centre is 8192 and the range is fixed at +/-2 semitones. CC 64 holds
@@ -11,6 +19,35 @@
 
 namespace
 {
+std::atomic<std::size_t> allocationCount { 0 };
+std::atomic<std::size_t> deallocationCount { 0 };
+
+#if defined(__APPLE__)
+// JUCE's MidiMessage SysEx path uses std::malloc/std::free directly. Apple
+// intercepts those as well as new/delete; other platforms intercept only
+// new/delete, and the positive control below fails if SysEx is invisible.
+void* rawAllocate (std::size_t size) noexcept
+{
+    return malloc_zone_malloc (malloc_default_zone(), size == 0 ? 1 : size);
+}
+
+void rawDeallocate (void* pointer) noexcept
+{
+    if (pointer != nullptr)
+        malloc_zone_free (malloc_default_zone(), pointer);
+}
+#else
+void* rawAllocate (std::size_t size) noexcept
+{
+    return std::malloc (size == 0 ? 1 : size);
+}
+
+void rawDeallocate (void* pointer) noexcept
+{
+    std::free (pointer);
+}
+#endif
+
 struct Rendered
 {
     juce::AudioBuffer<float> buffer;
@@ -127,7 +164,222 @@ bool fail (const std::string& name, const std::string& detail)
     std::cerr << "midi-contract FAIL " << name << ": " << detail << "\n";
     return false;
 }
+
+void prepareFilterEnvelopeResetCase (EonMiniEEFProcessor& processor)
+{
+    prepareSine (processor);
+    setFloat (processor.apvts, ParamIDs::cutoff, 100.0f);
+    setFloat (processor.apvts, ParamIDs::filterAttack, 0.01f);
+    setFloat (processor.apvts, ParamIDs::filterDecay, 0.01f);
+    setFloat (processor.apvts, ParamIDs::filterSustain, 1.0f);
+    setFloat (processor.apvts, ParamIDs::filterRelease, 0.4f);
+    setFloat (processor.apvts, ParamIDs::filterEnvAmount, 1.0f);
 }
+
+void processBlocks (EonMiniEEFProcessor& processor,
+                    juce::AudioBuffer<float>& destination,
+                    juce::MidiBuffer& firstMidi,
+                    juce::MidiBuffer& laterMidi)
+{
+    const int blockSize = destination.getNumSamples() >= 64 ? 64 : destination.getNumSamples();
+    int offset = 0;
+    bool first = true;
+    while (offset < destination.getNumSamples())
+    {
+        const int length = juce::jmin (blockSize, destination.getNumSamples() - offset);
+        juce::AudioBuffer<float> slice (destination.getArrayOfWritePointers(), 2, offset, length);
+        processor.processBlock (slice, first ? firstMidi : laterMidi);
+        offset += length;
+        first = false;
+    }
+}
+
+bool filterEnvelopeResetOnStateLoad()
+{
+    constexpr double sampleRate = 48000.0;
+    constexpr int blockSize = 64;
+    constexpr int holdBlocks = 75;
+    constexpr int compareSamples = 512;
+    constexpr int note = 60;
+
+    EonMiniEEFProcessor loaded;
+    prepareFilterEnvelopeResetCase (loaded);
+    loaded.setRateAndBufferSizeDetails (sampleRate, blockSize);
+    loaded.prepareToPlay (sampleRate, blockSize);
+
+    juce::AudioBuffer<float> holdBuffer (2, blockSize);
+    holdBuffer.clear();
+    juce::MidiBuffer holdMidi;
+    holdMidi.addEvent (juce::MidiMessage::noteOn (1, note, 0.8f), 0);
+    loaded.processBlock (holdBuffer, holdMidi);
+    juce::MidiBuffer silenceMidi;
+    for (int block = 1; block < holdBlocks; ++block)
+        loaded.processBlock (holdBuffer, silenceMidi);
+
+    juce::MemoryBlock state;
+    loaded.getStateInformation (state);
+    loaded.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    loaded.processBlock (holdBuffer, silenceMidi);
+
+    juce::AudioBuffer<float> afterLoad (2, compareSamples);
+    afterLoad.clear();
+    juce::MidiBuffer nextNoteLoaded;
+    nextNoteLoaded.addEvent (juce::MidiMessage::noteOn (1, note, 0.8f), 0);
+    processBlocks (loaded, afterLoad, nextNoteLoaded, silenceMidi);
+
+    EonMiniEEFProcessor fresh;
+    prepareFilterEnvelopeResetCase (fresh);
+    fresh.setRateAndBufferSizeDetails (sampleRate, blockSize);
+    fresh.prepareToPlay (sampleRate, blockSize);
+
+    juce::AudioBuffer<float> freshOutput (2, compareSamples);
+    freshOutput.clear();
+    juce::MidiBuffer nextNoteFresh;
+    nextNoteFresh.addEvent (juce::MidiMessage::noteOn (1, note, 0.8f), 0);
+    processBlocks (fresh, freshOutput, nextNoteFresh, silenceMidi);
+
+    float maxDifference = 0.0f;
+    bool hasNonFiniteDifference = false;
+    for (int channel = 0; channel < 2 && ! hasNonFiniteDifference; ++channel)
+        for (int sample = 0; sample < compareSamples; ++sample)
+        {
+            const float difference = std::abs (afterLoad.getSample (channel, sample)
+                                               - freshOutput.getSample (channel, sample));
+            if (! std::isfinite (difference))
+            {
+                hasNonFiniteDifference = true;
+                break;
+            }
+            maxDifference = juce::jmax (maxDifference, difference);
+        }
+
+    const float freshRms = rms (freshOutput, 0, compareSamples);
+    if (hasNonFiniteDifference)
+        return fail ("filter-env-state-reset", "state-loaded next note produced a non-finite difference");
+    if (! (freshRms > 1.0e-4f))
+        return fail ("filter-env-state-reset", "fresh reference note is silent; rms="
+                     + std::to_string (freshRms));
+    if (! (maxDifference <= 1.0e-6f))
+        return fail ("filter-env-state-reset", "state-loaded next note differs by "
+                     + std::to_string (maxDifference)
+                     + "; fresh rms=" + std::to_string (freshRms));
+    return true;
+}
+
+bool audioThreadAllocationContract()
+{
+    constexpr double sampleRate = 48000.0;
+    constexpr int blockSize = 64;
+    EonMiniEEFProcessor processor;
+    prepareSine (processor);
+    processor.setRateAndBufferSizeDetails (sampleRate, blockSize);
+    processor.prepareToPlay (sampleRate, blockSize);
+
+    juce::AudioBuffer<float> buffer (2, blockSize);
+    buffer.clear();
+    juce::MidiBuffer warmup;
+    warmup.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+    processor.processBlock (buffer, warmup);
+    buffer.clear();
+    juce::MidiBuffer warmupOff;
+    warmupOff.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
+    processor.processBlock (buffer, warmupOff);
+    buffer.clear();
+
+    const std::uint8_t sysEx16[16] = {
+        0xf0, 0x7d, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
+        0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0xf7
+    };
+    const auto controlAllocationsBefore = allocationCount.load (std::memory_order_relaxed);
+    const auto controlDeallocationsBefore = deallocationCount.load (std::memory_order_relaxed);
+    {
+        const juce::MidiMessage message { sysEx16, 16 };
+        juce::ignoreUnused (message);
+    }
+    const auto controlAllocations = allocationCount.load (std::memory_order_relaxed)
+                                    - controlAllocationsBefore;
+    const auto controlDeallocations = deallocationCount.load (std::memory_order_relaxed)
+                                      - controlDeallocationsBefore;
+    if (controlAllocations == 0 || controlDeallocations == 0)
+        return fail ("audio-thread-allocation",
+                     "allocation guard is not effective on this platform: "
+                     "16-byte SysEx control observed " + std::to_string (controlAllocations)
+                     + " allocation(s) and " + std::to_string (controlDeallocations)
+                     + " deallocation(s)");
+
+    juce::MidiBuffer midi;
+    midi.addEvent (sysEx16, 16, 4);
+    midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 16);
+
+    const auto allocationsBefore = allocationCount.load (std::memory_order_relaxed);
+    const auto deallocationsBefore = deallocationCount.load (std::memory_order_relaxed);
+    processor.processBlock (buffer, midi);
+    const auto allocationsDuring = allocationCount.load (std::memory_order_relaxed)
+                                   - allocationsBefore;
+    const auto deallocationsDuring = deallocationCount.load (std::memory_order_relaxed)
+                                     - deallocationsBefore;
+
+    if (allocationsDuring != 0 || deallocationsDuring != 0)
+        return fail ("audio-thread-allocation", "processBlock with a 16-byte SysEx allocated "
+                     + std::to_string (allocationsDuring) + " and deallocated "
+                     + std::to_string (deallocationsDuring));
+    return true;
+}
+}
+
+void* operator new (std::size_t size)
+{
+    allocationCount.fetch_add (1, std::memory_order_relaxed);
+    if (void* pointer = rawAllocate (size))
+        return pointer;
+    throw std::bad_alloc();
+}
+
+void* operator new[] (std::size_t size)
+{
+    return ::operator new (size);
+}
+
+void operator delete (void* pointer) noexcept
+{
+    if (pointer != nullptr)
+    {
+        deallocationCount.fetch_add (1, std::memory_order_relaxed);
+        rawDeallocate (pointer);
+    }
+}
+
+void operator delete (void* pointer, std::size_t) noexcept
+{
+    ::operator delete (pointer);
+}
+
+void operator delete[] (void* pointer) noexcept
+{
+    ::operator delete (pointer);
+}
+
+void operator delete[] (void* pointer, std::size_t) noexcept
+{
+    ::operator delete (pointer);
+}
+
+#if defined(__APPLE__)
+extern "C" void* malloc (std::size_t size)
+{
+    allocationCount.fetch_add (1, std::memory_order_relaxed);
+    return rawAllocate (size);
+}
+
+extern "C" void free (void* pointer)
+{
+    if (pointer != nullptr)
+    {
+        deallocationCount.fetch_add (1, std::memory_order_relaxed);
+        rawDeallocate (pointer);
+    }
+}
+#endif
 
 int main()
 {
@@ -206,6 +458,11 @@ int main()
     if (! (heldRms > 0.01f && heldRms > boundaryRms * 4.0f))
         return fail ("sustain-boundary", "cc64 " + std::to_string (heldRms)
                      + " cc63 " + std::to_string (boundaryRms)) ? 0 : 1;
+
+    if (! filterEnvelopeResetOnStateLoad())
+        return 1;
+    if (! audioThreadAllocationContract())
+        return 1;
 
     std::cout << "midi-contract: PASS latency=" << centre.latency
               << " centre440=" << centreAt440

@@ -6,4 +6,4 @@
 
 ## 호스트 검증
 
-- 호스트 증거는 `roadtest`로 남긴다(`~/dev/audio/knowledge/plugin-rules.md`).
+- 호스트 증거는 `linecheck`로 남긴다(`~/dev/audio/knowledge/plugin-rules.md`).

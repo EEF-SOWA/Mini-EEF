@@ -7,7 +7,9 @@ JUCE. It has four band-limited oscillators, up to eight unison layers per
 voice, a multimode filter with its own envelope, a four-slot modulation
 matrix, and delay, chorus and reverb on one screen.
 
-![Mini-EEF panel](docs/mini-eef-ui.png)
+![Mini-EEF redesigned panel](docs/mini-eef-ui.png)
+
+Redesigned in December 2026: a light aluminium chassis with dark recessed bays, an OSC 1 hero section, and a SIGNAL SPINE under the header for the signal path and oscillator state at a glance.
 
 ## Download
 

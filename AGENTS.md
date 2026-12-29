@@ -6,4 +6,4 @@
 
 ## 호스트 검증
 
-- 호스트 증거는 REAPER로 남긴다(`~/dev/audio/knowledge/plugin-rules.md`). `scripts/reaper_eef_instrument_smoke.lua`를 쓸 수 있다.
+- 호스트 증거는 `roadtest`로 남긴다(`~/dev/audio/knowledge/plugin-rules.md`).

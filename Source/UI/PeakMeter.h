@@ -10,14 +10,19 @@ struct PeakMeter
     static constexpr int holdLength = 30;
     // -60 dBFS: above the analogue noise floor, so silence reads as dark.
     static constexpr float floorLevel = 1.0e-3f;
+    static constexpr float clipThreshold = 0.999f;
 
     float level = 0.0f, peak = 0.0f;
     int holdTicks = 0;
+    bool clipLatched = false;
 
-    // Returns true when a different set of lamps is lit.
+    // Returns true when the lit set, held segment or clip latch changes.
     bool advance (float input)
     {
         const int oldLit = litSegments(), oldHeld = heldSegment();
+        const bool oldClip = clipLatched;
+        if (input >= clipThreshold)
+            clipLatched = true;
         level = std::max (input, level * 0.82f);
         if (level < floorLevel)
             level = 0.0f;
@@ -30,7 +35,15 @@ struct PeakMeter
             --holdTicks;
         else
             peak = level;
-        return litSegments() != oldLit || heldSegment() != oldHeld;
+        return litSegments() != oldLit || heldSegment() != oldHeld || clipLatched != oldClip;
+    }
+
+    // Returns true when a latched clip was cleared.
+    bool clearClip()
+    {
+        const bool wasLatched = clipLatched;
+        clipLatched = false;
+        return wasLatched;
     }
 
     int litSegments() const { return lampsFor (level); }

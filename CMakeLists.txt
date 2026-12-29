@@ -27,28 +27,56 @@ juce_add_plugin(EonMiniEEF
     PLUGIN_MANUFACTURER_CODE EEFL
     PLUGIN_CODE MnEf
     FORMATS AU VST3 Standalone
-    PRODUCT_NAME "EEF-JP8000")
+    PRODUCT_NAME "EEF-JP8000"
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE)
 juce_generate_juce_header(EonMiniEEF)
+
+juce_add_binary_data(EonUiAssets
+    SOURCES
+        Assets/Fonts/IBMPlexSans-Regular.ttf
+        Assets/Fonts/IBMPlexSans-SemiBold.ttf
+        Assets/Fonts/OFL.txt
+    NAMESPACE EonUiAssets)
 
 target_sources(EonMiniEEF PRIVATE
     Source/PluginProcessor.cpp Source/PluginProcessor.h
     Source/PluginEditor.cpp Source/PluginEditor.h
     Source/FactoryPresets.cpp Source/FactoryPresets.h
+    Source/UI/PanelStyle.cpp Source/UI/PanelStyle.h
+    Source/UI/EonLookAndFeel.cpp Source/UI/EonLookAndFeel.h
+    Source/UI/EditorLayout.h
     Source/Identifiers/ParamIDs.h)
 target_compile_features(EonMiniEEF PRIVATE cxx_std_20)
 target_compile_definitions(EonMiniEEF PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-target_link_libraries(EonMiniEEF PRIVATE juce::juce_audio_utils juce::juce_dsp)
+target_link_libraries(EonMiniEEF PRIVATE EonUiAssets juce::juce_audio_utils juce::juce_dsp)
 target_link_libraries(EonMiniEEF PUBLIC
     juce::juce_recommended_config_flags
     juce::juce_recommended_lto_flags
     juce::juce_recommended_warning_flags)
+
+# OFL.txt is embedded in BinaryData for the UI, but the notice must also ship
+# as a readable file next to the built bundles. JUCE only bundles on Apple.
+if(APPLE)
+    foreach(_eef_bundle_target EonMiniEEF_VST3 EonMiniEEF_AU EonMiniEEF_Standalone)
+        if(TARGET ${_eef_bundle_target})
+            add_custom_command(TARGET ${_eef_bundle_target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E make_directory
+                    "$<TARGET_BUNDLE_CONTENT_DIR:${_eef_bundle_target}>/Resources"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Fonts/OFL.txt"
+                    "$<TARGET_BUNDLE_CONTENT_DIR:${_eef_bundle_target}>/Resources/OFL.txt"
+                COMMENT "Embedding IBM Plex Sans OFL license in ${_eef_bundle_target}"
+                VERBATIM)
+        endif()
+    endforeach()
+endif()
 
 function(add_eef_tool target_name source_file)
     add_executable(${target_name} ${source_file})
     target_compile_features(${target_name} PRIVATE cxx_std_20)
     target_compile_definitions(${target_name} PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
     target_include_directories(${target_name} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/EonMiniEEF_artefacts/JuceLibraryCode)
-    target_link_libraries(${target_name} PRIVATE EonMiniEEF juce::juce_audio_utils juce::juce_dsp ${ARGN})
+    target_link_libraries(${target_name} PRIVATE EonMiniEEF EonUiAssets juce::juce_audio_utils juce::juce_dsp ${ARGN})
 endfunction()
 
 # Small offline renderer used by CI/design reviews to verify the editor skin
@@ -58,6 +86,7 @@ endfunction()
 # with 2 when the requested size is below the editor's resize limits, so a
 # clamped render can never be mistaken for a passing one.
 add_eef_tool(EonMiniEEF_UISnapshotAt tools/UiSnapshotAt.cpp)
+add_eef_tool(EonMiniEEF_UIStyleTile tools/UiStyleTile.cpp)
 
 # Headless checks for factory patch state and an exporter for versioned
 # .eonpreset files distributed with the source tree.

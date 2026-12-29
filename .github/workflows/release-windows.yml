@@ -44,6 +44,8 @@ jobs:
           stage=Mini-EEF-Windows-x64
           mkdir "$stage"
           cp -R "build/EonMiniEEF_artefacts/Release/VST3/EEF-JP8000.vst3" "build/EonMiniEEF_artefacts/Release/Standalone/EEF-JP8000.exe" "$stage/"
+          mkdir -p "$stage/FONT-LICENSES"
+          cp Assets/Fonts/OFL.txt "$stage/FONT-LICENSES/IBMPlexSans-OFL.txt"
           cp LICENSE docs/INSTALL.txt "$stage/"
           7z a -tzip "$stage.zip" "$stage"
 

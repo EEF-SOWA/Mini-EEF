@@ -24,6 +24,13 @@ namespace
         return x * (27.0f + x2) / (27.0f + 9.0f * x2);
     }
 
+    static void nextXorShift (std::uint32_t& state) noexcept
+    {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+    }
+
     // Band-limited step residual, sampled at 128 points per sample out to
     // +/-64 samples.  Two polynomial kernels lived here before: a 2-point one
     // for the pulse, and a 4-point one whose dt the saw doubled.  The second
@@ -240,10 +247,7 @@ namespace
         // which is what makes a driven resonant filter growl instead of just
         // getting louder.  Off by default so drive-free patches are unchanged.
         if (saturate)
-        {
-            const float v12 = v1 * v1;
-            v1 = v1 * (27.0f + v12) / (27.0f + 9.0f * v12);
-        }
+            v1 = softClip (v1);
         const float v2 = ic2 + g * v1;
         ic1 = 2.0f * v1 - ic1;
         ic2 = 2.0f * v2 - ic2;
@@ -272,9 +276,7 @@ namespace
     // The state is owned by EonVoice and is never shared with the UI thread.
     float whiteNoiseSample (std::uint32_t& state) noexcept
     {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
+        nextXorShift (state);
         return static_cast<float> (state) * 4.6566128730773925781e-10f - 1.0f;
     }
 
@@ -424,6 +426,9 @@ public:
             ParamIDs::osc1PulseWidth, ParamIDs::osc2PulseWidth,
             ParamIDs::osc3PulseWidth, ParamIDs::osc4PulseWidth
         };
+        constexpr std::array<const char*, 4> phaseIds {
+            ParamIDs::osc1Phase, ParamIDs::osc2Phase, ParamIDs::osc3Phase, ParamIDs::osc4Phase
+        };
         for (size_t oscillator = 0; oscillator < 4; ++oscillator)
         {
             parameterPointers.oscWave[oscillator] = p.apvts.getRawParameterValue (waveIds[oscillator]);
@@ -432,6 +437,7 @@ public:
             parameterPointers.fine[oscillator] = p.apvts.getRawParameterValue (fineIds[oscillator]);
             parameterPointers.pan[oscillator] = p.apvts.getRawParameterValue (panIds[oscillator]);
             parameterPointers.pulseWidth[oscillator] = p.apvts.getRawParameterValue (pulseWidthIds[oscillator]);
+            parameterPointers.oscPhase[oscillator] = p.apvts.getRawParameterValue (phaseIds[oscillator]);
             parameterPointers.modSource[oscillator]
                 = p.apvts.getRawParameterValue (ParamIDs::modSource (static_cast<int> (oscillator)));
             parameterPointers.modDestination[oscillator]
@@ -460,6 +466,9 @@ public:
         parameterPointers.lfoDivision = p.apvts.getRawParameterValue (ParamIDs::lfoDivision);
         parameterPointers.lfoShape = p.apvts.getRawParameterValue (ParamIDs::lfoShape);
         parameterPointers.unisonDrift = p.apvts.getRawParameterValue (ParamIDs::unisonDrift);
+        parameterPointers.unisonPhase = p.apvts.getRawParameterValue (ParamIDs::unisonPhase);
+        parameterPointers.voiceVariance = p.apvts.getRawParameterValue (ParamIDs::voiceVariance);
+        parameterPointers.keyTracking = p.apvts.getRawParameterValue (ParamIDs::keyTracking);
         parameterPointers.envCurve = p.apvts.getRawParameterValue (ParamIDs::envCurve);
         parameterPointers.filterEnvAmount = p.apvts.getRawParameterValue (ParamIDs::filterEnvAmount);
     }
@@ -485,32 +494,16 @@ public:
         // Key tracking depends only on the held note, so its exponential is
         // evaluated here rather than once per sample inside the render loop.
         {
-            const auto* keyTrackingParameter =
-                p.apvts.getRawParameterValue (ParamIDs::keyTracking);
+            const auto* keyTrackingParameter = parameterPointers.keyTracking;
             const float keyTrack = juce::jlimit (0.0f, 1.0f,
                 keyTrackingParameter != nullptr ? keyTrackingParameter->load() : 0.0f);
             keyRatioForNote = std::exp2f (keyTrack * juce::jlimit (-2.0f, 2.0f,
                 (static_cast<float> (midiNote) - 60.0f) / 24.0f));
         }
-        constexpr std::array<const char*, 4> phaseIds {
-            ParamIDs::osc1Phase, ParamIDs::osc2Phase, ParamIDs::osc3Phase, ParamIDs::osc4Phase
-        };
-        constexpr std::array<const char*, 4> levelIds {
-            ParamIDs::osc1Level, ParamIDs::osc2Level, ParamIDs::osc3Level, ParamIDs::osc4Level
-        };
-        constexpr std::array<const char*, 4> fineIds {
-            ParamIDs::osc1Fine, ParamIDs::osc2Fine, ParamIDs::osc3Fine, ParamIDs::osc4Fine
-        };
-        constexpr std::array<const char*, 4> panIds {
-            ParamIDs::osc1Pan, ParamIDs::osc2Pan, ParamIDs::osc3Pan, ParamIDs::osc4Pan
-        };
-        constexpr std::array<const char*, 4> pulseWidthIds {
-            ParamIDs::osc1PulseWidth, ParamIDs::osc2PulseWidth, ParamIDs::osc3PulseWidth, ParamIDs::osc4PulseWidth
-        };
-        const auto* phaseParameter = p.apvts.getRawParameterValue (ParamIDs::unisonPhase);
+        const auto* phaseParameter = parameterPointers.unisonPhase;
         const float phaseScale = phaseParameter != nullptr
             ? juce::jlimit (0.0f, 1.0f, phaseParameter->load()) : 1.0f;
-        const auto* driftParameter = p.apvts.getRawParameterValue (ParamIDs::unisonDrift);
+        const auto* driftParameter = parameterPointers.unisonDrift;
         driftLevel = driftParameter != nullptr
             ? juce::jlimit (0.0f, 1.0f, driftParameter->load()) : 0.0f;
         // Non-zero deterministic seed avoids the xorshift zero lock-up while
@@ -522,8 +515,8 @@ public:
         // note fixes this voice's cutoff / envelope-time / level offsets, so
         // a poly chord spreads the way separate voice cards would while the
         // same note keeps reproducing exactly across offline renders.
-        varianceAmount = 0.0f;
-        if (const auto* varianceParameter = p.apvts.getRawParameterValue (ParamIDs::voiceVariance))
+        float varianceAmount = 0.0f;
+        if (const auto* varianceParameter = parameterPointers.voiceVariance)
             varianceAmount = juce::jlimit (0.0f, 1.0f, varianceParameter->load());
         std::uint32_t varianceState = noiseState ^ 0xa136aaadu;
         if (varianceState == 0)
@@ -557,29 +550,29 @@ public:
         std::array<float, 4> phaseStart {};
         for (size_t oscillator = 0; oscillator < phaseStart.size(); ++oscillator)
         {
-            if (auto* parameter = p.apvts.getRawParameterValue (phaseIds[oscillator]))
+            if (const auto* parameter = parameterPointers.oscPhase[oscillator])
                 phaseStart[oscillator] = juce::jlimit (0.0f, 1.0f, parameter->load());
-            levelSmooth[oscillator].setCurrentAndTargetValue (p.apvts.getRawParameterValue (levelIds[oscillator])->load());
-            fineSmooth[oscillator].setCurrentAndTargetValue (p.apvts.getRawParameterValue (fineIds[oscillator])->load());
-            panSmooth[oscillator].setCurrentAndTargetValue (p.apvts.getRawParameterValue (panIds[oscillator])->load());
-            pulseWidthSmooth[oscillator].setCurrentAndTargetValue (p.apvts.getRawParameterValue (pulseWidthIds[oscillator])->load());
+            levelSmooth[oscillator].setCurrentAndTargetValue (parameterPointers.level[oscillator]->load());
+            fineSmooth[oscillator].setCurrentAndTargetValue (parameterPointers.fine[oscillator]->load());
+            panSmooth[oscillator].setCurrentAndTargetValue (parameterPointers.pan[oscillator]->load());
+            pulseWidthSmooth[oscillator].setCurrentAndTargetValue (parameterPointers.pulseWidth[oscillator]->load());
         }
-        const auto currentValue = [this] (const char* id, float fallback) noexcept
+        const auto currentValue = [] (const std::atomic<float>* parameter, float fallback) noexcept
         {
-            if (const auto* parameter = p.apvts.getRawParameterValue (id))
+            if (parameter != nullptr)
                 return parameter->load();
             return fallback;
         };
         cutoffSmooth.setCurrentAndTargetValue (juce::jmax (20.0f,
-            currentValue (ParamIDs::cutoff, 12000.0f)));
-        resonanceSmooth.setCurrentAndTargetValue (currentValue (ParamIDs::resonance, 0.15f));
-        gainSmooth.setCurrentAndTargetValue (currentValue (ParamIDs::gain, 0.7f));
-        filterDriveSmooth.setCurrentAndTargetValue (currentValue (ParamIDs::filterDrive, 0.0f));
-        noiseSmooth.setCurrentAndTargetValue (currentValue (ParamIDs::noiseMix, 0.0f));
-        oscSyncSmooth.setCurrentAndTargetValue (currentValue (ParamIDs::oscSync, 0.0f));
-        unisonDetuneSmooth.setCurrentAndTargetValue (currentValue (ParamIDs::unisonDetune, 0.0f));
-        unisonSpreadSmooth.setCurrentAndTargetValue (currentValue (ParamIDs::unisonSpread, 0.0f));
-        amDepthSmooth.setCurrentAndTargetValue (currentValue (ParamIDs::amDepth, 0.0f));
+            currentValue (parameterPointers.cutoff, 12000.0f)));
+        resonanceSmooth.setCurrentAndTargetValue (currentValue (parameterPointers.resonance, 0.15f));
+        gainSmooth.setCurrentAndTargetValue (currentValue (parameterPointers.gain, 0.7f));
+        filterDriveSmooth.setCurrentAndTargetValue (currentValue (parameterPointers.filterDrive, 0.0f));
+        noiseSmooth.setCurrentAndTargetValue (currentValue (parameterPointers.noiseMix, 0.0f));
+        oscSyncSmooth.setCurrentAndTargetValue (currentValue (parameterPointers.oscSync, 0.0f));
+        unisonDetuneSmooth.setCurrentAndTargetValue (currentValue (parameterPointers.unisonDetune, 0.0f));
+        unisonSpreadSmooth.setCurrentAndTargetValue (currentValue (parameterPointers.unisonSpread, 0.0f));
+        amDepthSmooth.setCurrentAndTargetValue (currentValue (parameterPointers.amDepth, 0.0f));
         for (int i = 0; i < maxUnisonVoices; ++i)
         {
             // Layer zero retains the old phase. Other layers receive stable,
@@ -679,8 +672,7 @@ public:
     // Fixed +/-2 semitone wheel. 0 keeps the legacy frequency path at exactly 1.
     void setPitchBendSemitones (float semitones) noexcept
     {
-        pitchBendSemis = juce::jlimit (-2.0f, 2.0f, semitones);
-        bendTarget = std::exp2f (pitchBendSemis / 12.0f);
+        bendTarget = std::exp2f (juce::jlimit (-2.0f, 2.0f, semitones) / 12.0f);
     }
 
     void resetForStateLoad() noexcept
@@ -689,7 +681,6 @@ public:
         setKeyDown (false);
         setSustainPedalDown (false);
         setSostenutoPedalDown (false);
-        pitchBendSemis = 0.0f;
         pitchBendRatio = 1.0f;
         bendTarget = 1.0f;
         clearCurrentNote();
@@ -719,7 +710,6 @@ public:
         noiseStateRight = 0x6d2b79f5u;
         pitchDriftValue = 0.0f;
         pitchSettleCents = 0.0f;
-        varianceAmount = 0.0f;
         cutoffVariance = 1.0f;
         envelopeVariance = 1.0f;
         levelVariance = 1.0f;
@@ -808,17 +798,6 @@ public:
         const auto& modSourceParams = parameterPointers.modSource;
         const auto& modDestinationParams = parameterPointers.modDestination;
         const auto& modAmountParams = parameterPointers.modAmount;
-        // A slot with no destination or a zeroed amount contributes exactly
-        // zero, so it is skipped for the whole block; one block of latency on
-        // a slot that activates mid-block is below the automation grain.
-        std::array<bool, 4> modSlotActive {};
-        for (int slot = 0; slot < 4; ++slot)
-            modSlotActive[static_cast<size_t> (slot)] =
-                modSourceParams[static_cast<size_t> (slot)] != nullptr
-                && modDestinationParams[static_cast<size_t> (slot)] != nullptr
-                && modAmountParams[static_cast<size_t> (slot)] != nullptr
-                && juce::jlimit (0, 5, juce::roundToInt (modDestinationParams[static_cast<size_t> (slot)]->load())) != 0
-                && std::abs (modAmountParams[static_cast<size_t> (slot)]->load()) > 1.0e-6f;
         // Smooth the two parameters that most often receive rapid host
         // automation.  The target is captured once per block and the
         // SmoothedValue ramps sample-by-sample, avoiding zipper noise and
@@ -895,8 +874,8 @@ public:
         // source only ever feeds destination 4, and that sum is
         // block-constant too; per sample the loop only multiplies the
         // surviving slots by the current source value.  Slots that can
-        // contribute only +-0 (source 0, destination 0, amount 0) are marked
-        // inactive, which leaves the accumulators bit-identical.
+        // contribute only +-0 (source 0, destination 0, amount 0) keep
+        // modSourceIndex 0, which leaves the accumulators bit-identical.
         std::array<int, 4> modSourceIndex {}, modDestinationIndex {};
         std::array<float, 4> modSlotAmount {};
         float osc1FmSum = 0.0f;
@@ -909,13 +888,16 @@ public:
                 continue;
             const int source = juce::jlimit (0, 5, juce::roundToInt (modSourceParams[index]->load()));
             const int destination = juce::jlimit (0, 5, juce::roundToInt (modDestinationParams[index]->load()));
-            const float amount = juce::jlimit (-1.0f, 1.0f, modAmountParams[index]->load());
+            const float rawAmount = modAmountParams[index]->load();
+            const float amount = juce::jlimit (-1.0f, 1.0f, rawAmount);
             if (source == 4)
             {
                 if (destination == 4)
                     osc1FmSum += 0.5f * amount;
                 continue;
             }
+            if (destination == 0 || std::abs (rawAmount) <= 1.0e-6f)
+                continue;
             modSourceIndex[index] = source;
             modDestinationIndex[index] = destination;
             modSlotAmount[index] = amount;
@@ -990,9 +972,9 @@ public:
             for (int slot = 0; slot < 4; ++slot)
             {
                 const auto index = static_cast<size_t> (slot);
-                // Slots that could only contribute +-0 were marked inactive
+                // Slots that could only contribute +-0 keep source index 0
                 // when the matrix was decoded per block.
-                if (! modSlotActive[index] || modSourceIndex[index] == 0)
+                if (modSourceIndex[index] == 0)
                     continue;
                 const int destination = modDestinationIndex[index];
                 const float sourceValue = modulationSourceValue (modSourceIndex[index], lfo,
@@ -1550,9 +1532,7 @@ private:
     std::uint32_t sahState = 0x6d2b79f5u;
     static float unitRandomFromState (std::uint32_t& stateValue) noexcept
     {
-        stateValue ^= stateValue << 13;
-        stateValue ^= stateValue >> 17;
-        stateValue ^= stateValue << 5;
+        nextXorShift (stateValue);
         return static_cast<float> (stateValue >> 8) / 16777216.0f;
     }
     std::array<float, 2> state {}, svfIc1 {}, svfIc2 {};
@@ -1565,9 +1545,8 @@ private:
     std::array<float, 2> resLpState {};
     std::uint32_t noiseState = 0x6d2b79f5u;
     std::uint32_t noiseStateRight = 0x6d2b79f5u;
-    // Roadmap P2 per-voice tolerance.  The three multipliers stay at exactly
+    // Roadmap P2 per-voice tolerance.  The multipliers stay at exactly
     // 1.0 while the variance amount is zero, so the legacy path is unchanged.
-    float varianceAmount = 0.0f;
     float cutoffVariance = 1.0f, envelopeVariance = 1.0f, levelVariance = 1.0f;
     float pitchVarianceRatio = 1.0f;
     // Key tracking is a function of the held note only, so the exponential is
@@ -1583,7 +1562,7 @@ private:
     // (roadmap P1.2/P1.3).
     EnvelopeCurveState ampEnvelopeState {}, filterEnvelopeState {};
     float envCurveAmount = 0.0f, sustainLevel = 0.8f, filterSustainLevel = 0.8f;
-    float pitchBendSemis = 0.0f, pitchBendRatio = 1.0f;
+    float pitchBendRatio = 1.0f;
     float bendTarget = 1.0f, bendCoeff = 0.0f;
     juce::ADSR filterEnv;
     float filterEnvAmount = 0.0f;
@@ -1598,6 +1577,7 @@ private:
         std::atomic<float>* fine[4] {};
         std::atomic<float>* pan[4] {};
         std::atomic<float>* pulseWidth[4] {};
+        std::atomic<float>* oscPhase[4] {};
         std::atomic<float>* modSource[4] {};
         std::atomic<float>* modDestination[4] {};
         std::atomic<float>* modAmount[4] {};
@@ -1621,6 +1601,9 @@ private:
         std::atomic<float>* lfoDivision {};
         std::atomic<float>* lfoShape {};
         std::atomic<float>* unisonDrift {};
+        std::atomic<float>* unisonPhase {};
+        std::atomic<float>* voiceVariance {};
+        std::atomic<float>* keyTracking {};
         std::atomic<float>* envCurve {};
         std::atomic<float>* filterEnvAmount {};
     };
@@ -2231,11 +2214,73 @@ void EonMiniEEFProcessor::resetReverbState() noexcept
     reverbAllpassPositionsR.fill (0);
     reverbCombDampL.fill (0.0f);
     reverbCombDampR.fill (0.0f);
-    reverbModulation = 0.0f;
     reverbModulationPhase = 0.0;
 }
 
-void EonMiniEEFProcessor::prepareToPlay(double sr,int samplesPerBlock){sampleRate=sr;updateDcFilterCoefficients();(void)stepKernel();synth->setCurrentPlaybackSampleRate(sr);for(int i=0;i<synth->getNumVoices();++i)dynamic_cast<EonVoice*>(synth->getVoice(i))->setSR(sr);fxDelay.setSize(2,juce::jmax(1,(int)(sr*2.0)),false,true,true);fxDelay.clear();fxWritePosition=0;delayDampL=0.0f;delayDampR=0.0f;configureReverbDelays();resetReverbState();chorusPhase=0;chorusBufferL.fill(0.0f);chorusBufferR.fill(0.0f);chorusWritePosition=0;chorusLfoPhase=0.0;const auto initialiseChorusSmoother=[this,sr](juce::SmoothedValue<float>& smoother,const char* id,float fallback){smoother.reset(sr,0.015);const auto* parameter=apvts.getRawParameterValue(id);smoother.setCurrentAndTargetValue(parameter!=nullptr?parameter->load():fallback);};initialiseChorusSmoother(chorusDepthSmooth,ParamIDs::chorusDepth,0.004f);initialiseChorusSmoother(chorusRateSmooth,ParamIDs::chorusRate,0.25f);initialiseChorusSmoother(chorusMixSmooth,ParamIDs::chorusMix,0.0f);initialiseChorusSmoother(reverbModulationSmooth,ParamIDs::reverbModulation,0.0f);reverbModulationIncrement=0.31/(double)juce::jmax(1.0,sr);dcInput.fill(0.0f);dcOutput.fill(0.0f);resetDriveCurveState();oversamplingBlockSize=juce::jmax(1,samplesPerBlock);oversampling2x.initProcessing(static_cast<size_t>(oversamplingBlockSize));oversampling4x.initProcessing(static_cast<size_t>(oversamplingBlockSize));oversampling8x.initProcessing(static_cast<size_t>(oversamplingBlockSize));oversampling2x.reset();oversampling4x.reset();oversampling8x.reset();fixedLatencySamples=juce::jlimit(1,latencyBufferCapacity-1,juce::roundToInt(juce::jmax(oversampling2x.getLatencyInSamples(),oversampling4x.getLatencyInSamples(),oversampling8x.getLatencyInSamples())));latencyWritePosition=0;for(auto& channel:latencyBuffer)channel.fill(0.0f);setLatencySamples(fixedLatencySamples);}
+void EonMiniEEFProcessor::resetDspState() noexcept
+{
+    fxDelay.clear();
+    fxWritePosition = 0;
+    delayDampL = 0.0f;
+    delayDampR = 0.0f;
+    resetReverbState();
+    chorusBufferL.fill (0.0f);
+    chorusBufferR.fill (0.0f);
+    chorusWritePosition = 0;
+    chorusLfoPhase = 0.0;
+    chorusBbdLpL = 0.0f;
+    chorusBbdLpR = 0.0f;
+    const auto resetSmoother = [this] (juce::SmoothedValue<float>& smoother,
+                                      const char* id, float fallback) noexcept
+    {
+        const auto* parameter = apvts.getRawParameterValue (id);
+        smoother.setCurrentAndTargetValue (parameter != nullptr ? parameter->load() : fallback);
+    };
+    resetSmoother (chorusDepthSmooth, ParamIDs::chorusDepth, 0.004f);
+    resetSmoother (chorusRateSmooth, ParamIDs::chorusRate, 0.25f);
+    resetSmoother (chorusMixSmooth, ParamIDs::chorusMix, 0.0f);
+    resetSmoother (reverbModulationSmooth, ParamIDs::reverbModulation, 0.0f);
+    dcInput.fill (0.0f);
+    dcOutput.fill (0.0f);
+    resetDriveCurveState();
+    latencyWritePosition = 0;
+    for (auto& channel : latencyBuffer)
+        channel.fill (0.0f);
+    oversampling2x.reset();
+    oversampling4x.reset();
+    oversampling8x.reset();
+}
+
+void EonMiniEEFProcessor::prepareToPlay (double sr, int samplesPerBlock)
+{
+    sampleRate = sr;
+    updateDcFilterCoefficients();
+    (void) stepKernel();
+    synth->setCurrentPlaybackSampleRate (sr);
+    for (int i = 0; i < synth->getNumVoices(); ++i)
+        dynamic_cast<EonVoice*> (synth->getVoice (i))->setSR (sr);
+    fxDelay.setSize (2, juce::jmax (1, (int) (sr * 2.0)), false, true, true);
+    configureReverbDelays();
+    const auto resetSmootherRate = [sr] (juce::SmoothedValue<float>& smoother)
+    {
+        smoother.reset (sr, 0.015);
+    };
+    resetSmootherRate (chorusDepthSmooth);
+    resetSmootherRate (chorusRateSmooth);
+    resetSmootherRate (chorusMixSmooth);
+    resetSmootherRate (reverbModulationSmooth);
+    reverbModulationIncrement = 0.31 / (double) juce::jmax (1.0, sr);
+    oversamplingBlockSize = juce::jmax (1, samplesPerBlock);
+    oversampling2x.initProcessing (static_cast<size_t> (oversamplingBlockSize));
+    oversampling4x.initProcessing (static_cast<size_t> (oversamplingBlockSize));
+    oversampling8x.initProcessing (static_cast<size_t> (oversamplingBlockSize));
+    fixedLatencySamples = juce::jlimit (1, latencyBufferCapacity - 1,
+        juce::roundToInt (juce::jmax (oversampling2x.getLatencyInSamples(),
+                                      oversampling4x.getLatencyInSamples(),
+                                      oversampling8x.getLatencyInSamples())));
+    setLatencySamples (fixedLatencySamples);
+    resetDspState();
+}
 bool EonMiniEEFProcessor::isBusesLayoutSupported(const BusesLayout&l)const{const auto in=l.getMainInputChannelSet(),out=l.getMainOutputChannelSet();return in.isDisabled()&&(out==juce::AudioChannelSet::mono()||out==juce::AudioChannelSet::stereo());}
 void EonMiniEEFProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer& m)
 {
@@ -2243,36 +2288,7 @@ void EonMiniEEFProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiB
     if (dspResetRequested.exchange (false, std::memory_order_acq_rel))
     {
         static_cast<NoteOnlySynthesiser*> (synth.get())->resetVoicesNoLock();
-        fxDelay.clear();
-        fxWritePosition = 0;
-        delayDampL = 0.0f;
-        delayDampR = 0.0f;
-        resetReverbState();
-        chorusPhase = 0.0f;
-        chorusBufferL.fill (0.0f);
-        chorusBufferR.fill (0.0f);
-        chorusWritePosition = 0;
-        chorusLfoPhase = 0.0;
-        chorusBbdLpL = 0.0f;
-        chorusBbdLpR = 0.0f;
-        const auto resetChorusSmoother = [this] (juce::SmoothedValue<float>& smoother,
-                                                  const char* id, float fallback) noexcept
-        {
-            const auto* parameter = apvts.getRawParameterValue (id);
-            smoother.setCurrentAndTargetValue (parameter != nullptr ? parameter->load() : fallback);
-        };
-        resetChorusSmoother (chorusDepthSmooth, ParamIDs::chorusDepth, 0.004f);
-        resetChorusSmoother (chorusRateSmooth, ParamIDs::chorusRate, 0.25f);
-        resetChorusSmoother (chorusMixSmooth, ParamIDs::chorusMix, 0.0f);
-        dcInput.fill (0.0f);
-        dcOutput.fill (0.0f);
-        resetDriveCurveState();
-        latencyWritePosition = 0;
-        for (auto& channel : latencyBuffer)
-            channel.fill (0.0f);
-        oversampling2x.reset();
-        oversampling4x.reset();
-        oversampling8x.reset();
+        resetDspState();
     }
     // Decide before the voice render whether the oversampled stage will run
     // this block, so the 1x tail below applies the same master-bus drive the
@@ -2288,11 +2304,10 @@ void EonMiniEEFProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiB
         const auto* modeParameter = apvts.getRawParameterValue (ParamIDs::oversampling);
         latchedOversamplingMode = modeParameter != nullptr
             ? juce::jlimit (0, 3, juce::roundToInt (modeParameter->load())) : 0;
-        oversamplingActive.store (latchedOversamplingMode != 0
-            && b.getNumSamples() > 0
-            && b.getNumSamples() <= oversamplingBlockSize,
-            std::memory_order_relaxed);
     }
+    const bool willOversample = latchedOversamplingMode != 0
+        && b.getNumSamples() > 0
+        && b.getNumSamples() <= oversamplingBlockSize;
     if (auto* playhead = getPlayHead())
         if (auto position = playhead->getPosition())
             if (auto bpm = position->getBpm();
@@ -2310,7 +2325,7 @@ void EonMiniEEFProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiB
     chorusRateSmooth.setTargetValue (rateTarget);
     chorusMixSmooth.setTargetValue (chorusTarget);
     reverbModulationSmooth.setTargetValue (value (ParamIDs::reverbModulation, 0.0f));
-    delayStereoWidth = juce::jlimit (0.0f, 1.0f,
+    const float delayStereoWidth = juce::jlimit (0.0f, 1.0f,
         value (ParamIDs::delayStereo, 0.0f));
     const float ampSatAmount=value(ParamIDs::ampSat,0.0f);
     // The master-bus drive amount is constant per block in every quality
@@ -2523,7 +2538,7 @@ void EonMiniEEFProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiB
             // straight back to it.  The 1x path keeps the established order
             // (saturation, then limiter) unchanged.
             float output = dcBlocked;
-            if (oversamplingBypassed())
+            if (! willOversample)
             {
                 const float driven = driveAmount > 1.0e-5f
                     ? applyDriveCurve (dcBlocked, 1.0f + 4.0f * driveAmount,

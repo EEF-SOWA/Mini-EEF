@@ -130,7 +130,7 @@ EonMiniEEFEditor::EonMiniEEFEditor(EonMiniEEFProcessor& p):AudioProcessorEditor(
     presetMenu.addItemList (FactoryPresets::names(), 1);
     presetMenu.setSelectedItemIndex (0, juce::dontSendNotification);
     presetMenu.setColour(juce::ComboBox::textColourId, ink);
-    presetMenu.onChange = [this] { applyPreset (presetMenu.getSelectedItemIndex()); };
+    presetMenu.onChange = [this] { FactoryPresets::apply (processor, presetMenu.getSelectedItemIndex()); };
     addAndMakeVisible (presetMenu);
     oversamplingMode.addItemList ({ "1x Eco", "2x Quality", "4x High", "8x Ultra" }, 1);
     oversamplingMode.setColour (juce::ComboBox::textColourId, ink);
@@ -146,22 +146,27 @@ EonMiniEEFEditor::EonMiniEEFEditor(EonMiniEEFProcessor& p):AudioProcessorEditor(
         button->setColour (juce::TextButton::textColourOffId, ink);
         addAndMakeVisible (button);
     }
-    initButton.onClick = [this] { applyPreset (0); presetMenu.setSelectedItemIndex (0, juce::dontSendNotification); };
+    initButton.onClick = [this] { FactoryPresets::apply (processor, 0); presetMenu.setSelectedItemIndex (0, juce::dontSendNotification); };
     saveButton.onClick = [this] { savePreset(); };
     loadButton.onClick = [this] { loadPreset(); };
     osc1Wave.addItemList({"Saw","Square","Triangle","Sine","Analog"},1); osc2Wave.addItemList({"Saw","Square","Triangle","Sine","Analog"},1); osc3Wave.addItemList({"Saw","Square","Triangle","Sine","Analog"},1); osc4Wave.addItemList({"Saw","Square","Triangle","Sine","Analog"},1); voiceMode.addItemList({"Poly","Mono"},1); filterMode.addItemList({"LPF","HPF","BPF","LPF24"},1);
     for(auto* c:{&osc1Wave,&osc2Wave,&osc3Wave,&osc4Wave,&voiceMode,&filterMode}){c->setColour(juce::ComboBox::textColourId,ink);addAndMakeVisible(c);}
-    osc1Attachment=std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::osc1Wave,osc1Wave); osc2Attachment=std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::osc2Wave,osc2Wave); osc3Attachment=std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::osc3Wave,osc3Wave); osc4Attachment=std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::osc4Wave,osc4Wave); modeAttachment=std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::voiceMode,voiceMode); filterModeAttachment=std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::filterMode,filterMode);
-    oversamplingAttachment=std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::oversampling,oversamplingMode);
-    driveCurveAttachment=std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::driveCurve,driveCurveMode); lfoShapeAttachment=std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::lfoShape,lfoShapeMode);
-    auto bind=[&](juce::Slider& s,const char* id,const juce::String& name,
-                 EonAnalogLookAndFeel::DialGrade grade = EonAnalogLookAndFeel::standard)
+    comboAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::osc1Wave,osc1Wave));
+    comboAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::osc2Wave,osc2Wave));
+    comboAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::osc3Wave,osc3Wave));
+    comboAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::osc4Wave,osc4Wave));
+    comboAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::voiceMode,voiceMode));
+    comboAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::filterMode,filterMode));
+    comboAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::oversampling,oversamplingMode));
+    comboAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::driveCurve,driveCurveMode));
+    comboAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::lfoShape,lfoShapeMode));
+    auto bind = [&] (juce::Slider& s, const char* id, const juce::String& name,
+                     EonAnalogLookAndFeel::DialGrade grade = EonAnalogLookAndFeel::standard)
     {
-        knob(s,name,grade);
-        auto attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.apvts,id,s);
+        knob (s, name, grade);
+        sliderAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.apvts, id, s));
         // The attachment installs the raw parameter text, so this comes after it.
         s.textFromValueFunction = [parameter = juce::String (id)] (double value) { return editorValueText (parameter, value); };
-        return attachment;
     };
     constexpr std::array<const char*, 4> levelIds { ParamIDs::osc1Level, ParamIDs::osc2Level, ParamIDs::osc3Level, ParamIDs::osc4Level };
     constexpr std::array<const char*, 4> coarseIds { ParamIDs::osc1Coarse, ParamIDs::osc2Coarse, ParamIDs::osc3Coarse, ParamIDs::osc4Coarse };
@@ -173,29 +178,29 @@ EonMiniEEFEditor::EonMiniEEFEditor(EonMiniEEFProcessor& p):AudioProcessorEditor(
     {
         const auto large = oscillator == 0 ? Look::hero : Look::compact;
         const auto small = oscillator == 0 ? Look::primary : Look::compact;
-        oscLevelAttachment[oscillator] = bind (oscLevel[oscillator], levelIds[oscillator], "LEVEL", large);
-        oscCoarseAttachment[oscillator] = bind (oscCoarse[oscillator], coarseIds[oscillator], "COARSE", large);
-        oscFineAttachment[oscillator] = bind (oscFine[oscillator], fineIds[oscillator], "FINE", large);
-        oscPhaseAttachment[oscillator] = bind (oscPhase[oscillator], phaseIds[oscillator], "PHASE", small);
-        oscPanAttachment[oscillator] = bind (oscPan[oscillator], panIds[oscillator], "PAN", small);
-        oscPulseWidthAttachment[oscillator] = bind (oscPulseWidth[oscillator], pulseWidthIds[oscillator], "PULSE WIDTH", small);
+        bind (oscLevel[oscillator], levelIds[oscillator], "LEVEL", large);
+        bind (oscCoarse[oscillator], coarseIds[oscillator], "COARSE", large);
+        bind (oscFine[oscillator], fineIds[oscillator], "FINE", large);
+        bind (oscPhase[oscillator], phaseIds[oscillator], "PHASE", small);
+        bind (oscPan[oscillator], panIds[oscillator], "PAN", small);
+        bind (oscPulseWidth[oscillator], pulseWidthIds[oscillator], "PULSE WIDTH", small);
         for (auto* dial : { &oscLevel[oscillator], &oscCoarse[oscillator], &oscFine[oscillator],
                             &oscPhase[oscillator], &oscPan[oscillator], &oscPulseWidth[oscillator] })
             dial->setTitle ("OSC " + juce::String (oscillator + 1) + " " + dial->getName());
     }
     // Short engraved labels keep all six filter/output knobs legible at the
     // 1200 px minimum width; the full names stay on the parameters themselves.
-    noiseMixAttachment=bind(noiseMix,ParamIDs::noiseMix,"NOISE"); subOscLevelAttachment=bind(subOscLevel,ParamIDs::subOscLevel,"SUB"); oscSyncAttachment=bind(oscSync,ParamIDs::oscSync,"SYNC"); amDepthAttachment=bind(amDepth,ParamIDs::amDepth,"AM DEPTH"); unisonVoicesAttachment=bind(unisonVoices,ParamIDs::unisonVoices,"UNISON"); unisonDetuneAttachment=bind(unisonDetune,ParamIDs::unisonDetune,"DETUNE"); unisonSpreadAttachment=bind(unisonSpread,ParamIDs::unisonSpread,"SPREAD"); unisonPhaseAttachment=bind(unisonPhase,ParamIDs::unisonPhase,"UNI PHASE"); unisonDriftAttachment=bind(unisonDrift,ParamIDs::unisonDrift,"DRIFT"); voiceVarianceAttachment=bind(voiceVariance,ParamIDs::voiceVariance,"VOICE VAR"); attackAttachment=bind(attack,ParamIDs::attack,"ATTACK"); decayAttachment=bind(decay,ParamIDs::decay,"DECAY"); sustainAttachment=bind(sustain,ParamIDs::sustain,"SUSTAIN"); releaseAttachment=bind(release,ParamIDs::release,"RELEASE"); envCurveAttachment=bind(envCurve,ParamIDs::envCurve,"ENV CRV"); cutoffAttachment=bind(cutoff,ParamIDs::cutoff,"CUTOFF"); resonanceAttachment=bind(resonance,ParamIDs::resonance,"RESO"); filterDriveAttachment=bind(filterDrive,ParamIDs::filterDrive,"FLT DRV"); gainAttachment=bind(gain,ParamIDs::gain,"OUTPUT"); driveAttachment=bind(drive,ParamIDs::drive,"DRIVE"); ampSatAttachment=bind(ampSaturation,ParamIDs::ampSat,"SAT");
-    lfoRateAttachment=bind(lfoRate,ParamIDs::lfoRate,"LFO RATE"); lfoDepthAttachment=bind(lfoDepth,ParamIDs::lfoDepth,"LFO CUTOFF"); lfoPitchAttachment=bind(lfoPitch,ParamIDs::lfoPitch,"LFO PITCH"); velocityAttachment=bind(velocityAmount,ParamIDs::velocityAmount,"VELOCITY");
+    bind(noiseMix,ParamIDs::noiseMix,"NOISE"); bind(subOscLevel,ParamIDs::subOscLevel,"SUB"); bind(oscSync,ParamIDs::oscSync,"SYNC"); bind(amDepth,ParamIDs::amDepth,"AM DEPTH"); bind(unisonVoices,ParamIDs::unisonVoices,"UNISON"); bind(unisonDetune,ParamIDs::unisonDetune,"DETUNE"); bind(unisonSpread,ParamIDs::unisonSpread,"SPREAD"); bind(unisonPhase,ParamIDs::unisonPhase,"UNI PHASE"); bind(unisonDrift,ParamIDs::unisonDrift,"DRIFT"); bind(voiceVariance,ParamIDs::voiceVariance,"VOICE VAR"); bind(attack,ParamIDs::attack,"ATTACK"); bind(decay,ParamIDs::decay,"DECAY"); bind(sustain,ParamIDs::sustain,"SUSTAIN"); bind(release,ParamIDs::release,"RELEASE"); bind(envCurve,ParamIDs::envCurve,"ENV CRV"); bind(cutoff,ParamIDs::cutoff,"CUTOFF"); bind(resonance,ParamIDs::resonance,"RESO"); bind(filterDrive,ParamIDs::filterDrive,"FLT DRV"); bind(gain,ParamIDs::gain,"OUTPUT"); bind(drive,ParamIDs::drive,"DRIVE"); bind(ampSaturation,ParamIDs::ampSat,"SAT");
+    bind(lfoRate,ParamIDs::lfoRate,"LFO RATE"); bind(lfoDepth,ParamIDs::lfoDepth,"LFO CUTOFF"); bind(lfoPitch,ParamIDs::lfoPitch,"LFO PITCH"); bind(velocityAmount,ParamIDs::velocityAmount,"VELOCITY");
     for (int slot = 0; slot < 4; ++slot)
     {
-        modAmountAttachment[static_cast<size_t> (slot)] = bind (
+        bind (
             modAmount[static_cast<size_t> (slot)], ParamIDs::modAmount (slot),
             "AMT " + juce::String (slot + 1));
         modAmount[static_cast<size_t> (slot)].setTitle ("MOD AMOUNT " + juce::String (slot + 1));
     }
-    filterAttackAttachment=bind(filterAttack,ParamIDs::filterAttack,"F ATK"); filterDecayAttachment=bind(filterDecay,ParamIDs::filterDecay,"F DEC"); filterSustainAttachment=bind(filterSustain,ParamIDs::filterSustain,"F SUS"); filterReleaseAttachment=bind(filterRelease,ParamIDs::filterRelease,"F REL"); filterEnvAmountAttachment=bind(filterEnvAmount,ParamIDs::filterEnvAmount,"F AMT");
-    fxWetAttachment=bind(fxWet,ParamIDs::fxWet,"FX WET"); delayTimeAttachment=bind(delayTime,ParamIDs::delayTime,"DLY TIME"); delayFeedbackAttachment=bind(delayFeedback,ParamIDs::delayFeedback,"DLY FDBK"); delayStereoAttachment=bind(delayStereo,ParamIDs::delayStereo,"DLY WIDE"); chorusDepthAttachment=bind(chorusDepth,ParamIDs::chorusDepth,"CHO DEPTH"); chorusRateAttachment=bind(chorusRate,ParamIDs::chorusRate,"CHO RATE"); chorusMixAttachment=bind(chorusMix,ParamIDs::chorusMix,"CHO MIX"); reverbMixAttachment=bind(reverbMix,ParamIDs::reverbMix,"REVERB"); reverbModulationAttachment=bind(reverbModulation,ParamIDs::reverbModulation,"RVB MOD");
+    bind(filterAttack,ParamIDs::filterAttack,"F ATK"); bind(filterDecay,ParamIDs::filterDecay,"F DEC"); bind(filterSustain,ParamIDs::filterSustain,"F SUS"); bind(filterRelease,ParamIDs::filterRelease,"F REL"); bind(filterEnvAmount,ParamIDs::filterEnvAmount,"F AMT");
+    bind(fxWet,ParamIDs::fxWet,"FX WET"); bind(delayTime,ParamIDs::delayTime,"DLY TIME"); bind(delayFeedback,ParamIDs::delayFeedback,"DLY FDBK"); bind(delayStereo,ParamIDs::delayStereo,"DLY WIDE"); bind(chorusDepth,ParamIDs::chorusDepth,"CHO DEPTH"); bind(chorusRate,ParamIDs::chorusRate,"CHO RATE"); bind(chorusMix,ParamIDs::chorusMix,"CHO MIX"); bind(reverbMix,ParamIDs::reverbMix,"REVERB"); bind(reverbModulation,ParamIDs::reverbModulation,"RVB MOD");
     // Keep every physical control visible, but never shrink the panel into the
     // former overlapping layout. Hosts can still scale beyond this minimum.
     setResizable (true, true);
@@ -253,10 +258,6 @@ void EonMiniEEFEditor::refreshReadout()
     readoutValue = value;
     readoutTitle = readoutSlider->getTitle();
     repaint (EditorLayout (getWidth(), getHeight()).readout);
-}
-void EonMiniEEFEditor::applyPreset (int index)
-{
-    FactoryPresets::apply (processor, index);
 }
 void EonMiniEEFEditor::savePreset()
 {
@@ -444,7 +445,7 @@ void EonMiniEEFEditor::paint (juce::Graphics& g)
     g.setColour (ink.withAlpha (0.22f));
     g.fillRect (contentMargin, contentTop - 8, w - 2 * contentMargin, 1);
     g.setColour (ink);
-    g.setFont (Look::displayFont (Look::titleText));
+    g.setFont (Look::panelFont (Look::titleText, true, 0.98f, 0.085f));
     g.drawText ("EEF-JP8000", contentMargin, 16, 200, 28, juce::Justification::centredLeft);
     g.setColour (ink.withAlpha (0.70f));
     g.setFont (Look::signatureFont (Look::valueText));
@@ -543,7 +544,7 @@ void EonMiniEEFEditor::drawReadout (juce::Graphics& g) const
     g.setFont (Look::panelFont (Look::smallText, true, 0.93f));
     g.drawText (readoutTitle, area.removeFromTop (14), juce::Justification::centredLeft);
     g.setColour (EonPalette::accentHot);
-    g.setFont (Look::readoutFont (Look::valueText));
+    g.setFont (Look::panelFont (Look::valueText, true, 0.98f, 0.035f));
     g.drawText (readoutValue, area, juce::Justification::centredLeft);
 }
 

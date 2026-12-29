@@ -91,8 +91,6 @@ inline constexpr auto lfoSync = "lfoSync";
 inline constexpr auto lfoDivision = "lfoDivision";
 inline constexpr auto lfoShape = "lfoShape";
 inline constexpr auto keyTracking = "keyTracking";
-inline constexpr auto compThreshold = "compThreshold";
-inline constexpr auto compRatio = "compRatio";
 inline constexpr auto fxWet = "fxWet";
 inline constexpr auto delayTime = "delayTime";
 inline constexpr auto delayFeedback = "delayFeedback";
@@ -115,8 +113,6 @@ inline constexpr auto oversampling = "oversampling";
 // stable choice parameters so old state remains valid when new slots are
 // added.
 inline constexpr auto modSourcePrefix = "modSource";
-inline constexpr auto modDestinationPrefix = "modDestination";
-inline constexpr auto modAmountPrefix = "modAmount";
 inline constexpr const char* modSource (int index) {
     return index == 0 ? "modSource0" : index == 1 ? "modSource1" : index == 2 ? "modSource2" : "modSource3";
 }

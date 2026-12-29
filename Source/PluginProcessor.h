@@ -37,10 +37,6 @@ public:
     float consumePeakLeft() noexcept { return peakLeft.exchange (0.0f); }
     float consumePeakRight() noexcept { return peakRight.exchange (0.0f); }
     float getHostBpm() const noexcept { return hostBpm.load (std::memory_order_relaxed); }
-    // True when the oversampled global stage will handle saturation this
-    // block.  The voice loop reads it to skip its host-rate tanh() so drive
-    // always runs above the host rate when a quality mode is selected.
-    bool oversamplingBypassed() const noexcept { return oversamplingActive.load (std::memory_order_relaxed) == false; }
     int selectedDriveCurve() const noexcept
     {
         // Cached in the constructor: the parameter list never changes after
@@ -93,7 +89,6 @@ public:
         asymHpCoeff = dcPoleForRate (sampleRate, asymHpCornerHz);
     }
 private:
-    std::atomic<bool> oversamplingActive { false };
     std::atomic<float>* driveCurveParameter = nullptr;
     void processOversampledOutput (juce::AudioBuffer<float>&, float, int) noexcept;
     std::unique_ptr<juce::Synthesiser> synth;
@@ -101,7 +96,6 @@ private:
     juce::AudioBuffer<float> fxDelay;
     int fxWritePosition = 0;
     float delayDampL = 0.0f, delayDampR = 0.0f;
-    float chorusPhase = 0.0f; // legacy field kept for state-reset compatibility
     static constexpr int reverbCombCount = 4;
     static constexpr int reverbAllpassCount = 2;
     static constexpr int reverbMaxDelaySamples = 2048;
@@ -116,8 +110,6 @@ private:
     // line's damping coefficient breaks that periodicity.  The parameter is
     // stored on the processor and read once per block, so the audio thread
     // never touches the parameter tree inside the sample loop.
-    float reverbModulation = 0.0f;
-    float delayStereoWidth = 0.0f;
     juce::SmoothedValue<float> reverbModulationSmooth;
     double reverbModulationPhase = 0.0;
     double reverbModulationIncrement = 0.0;
@@ -157,5 +149,6 @@ private:
     std::atomic<float> peakLeft { 0.0f }, peakRight { 0.0f };
     void configureReverbDelays() noexcept;
     void resetReverbState() noexcept;
+    void resetDspState() noexcept;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EonMiniEEFProcessor)
 };

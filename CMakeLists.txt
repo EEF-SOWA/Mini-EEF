@@ -43,36 +43,27 @@ target_link_libraries(EonMiniEEF PUBLIC
     juce::juce_recommended_lto_flags
     juce::juce_recommended_warning_flags)
 
+function(add_eef_tool target_name source_file)
+    add_executable(${target_name} ${source_file})
+    target_compile_features(${target_name} PRIVATE cxx_std_20)
+    target_compile_definitions(${target_name} PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+    target_include_directories(${target_name} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/EonMiniEEF_artefacts/JuceLibraryCode)
+    target_link_libraries(${target_name} PRIVATE EonMiniEEF juce::juce_audio_utils juce::juce_dsp ${ARGN})
+endfunction()
+
 # Small offline renderer used by CI/design reviews to verify the editor skin
 # without opening a DAW. It never participates in the plugin targets.
-add_executable(EonMiniEEF_UISnapshot tools/UiSnapshot.cpp)
 # Renders the editor at an arbitrary window size passed on the command line, so
 # any supported size can be checked without adding a target per size.  It exits
 # with 2 when the requested size is below the editor's resize limits, so a
 # clamped render can never be mistaken for a passing one.
-add_executable(EonMiniEEF_UISnapshotAt tools/UiSnapshotAt.cpp)
-target_compile_features(EonMiniEEF_UISnapshotAt PRIVATE cxx_std_20)
-target_compile_definitions(EonMiniEEF_UISnapshotAt PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-target_include_directories(EonMiniEEF_UISnapshotAt PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/EonMiniEEF_artefacts/JuceLibraryCode)
-target_link_libraries(EonMiniEEF_UISnapshotAt PRIVATE EonMiniEEF juce::juce_audio_utils juce::juce_dsp)
-target_compile_features(EonMiniEEF_UISnapshot PRIVATE cxx_std_20)
-target_compile_definitions(EonMiniEEF_UISnapshot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-target_include_directories(EonMiniEEF_UISnapshot PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/EonMiniEEF_artefacts/JuceLibraryCode)
-target_link_libraries(EonMiniEEF_UISnapshot PRIVATE EonMiniEEF juce::juce_audio_utils juce::juce_dsp)
+add_eef_tool(EonMiniEEF_UISnapshotAt tools/UiSnapshotAt.cpp)
 
 # Headless checks for factory patch state and an exporter for versioned
 # .eonpreset files distributed with the source tree.
-add_executable(EonMiniEEF_PresetSmoke tools/PresetSmoke.cpp)
-target_compile_features(EonMiniEEF_PresetSmoke PRIVATE cxx_std_20)
-target_compile_definitions(EonMiniEEF_PresetSmoke PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-target_include_directories(EonMiniEEF_PresetSmoke PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/EonMiniEEF_artefacts/JuceLibraryCode)
-target_link_libraries(EonMiniEEF_PresetSmoke PRIVATE EonMiniEEF juce::juce_audio_utils juce::juce_dsp)
+add_eef_tool(EonMiniEEF_PresetSmoke tools/PresetSmoke.cpp)
 
-add_executable(EonMiniEEF_FactoryPresetExport tools/ExportFactoryPresets.cpp)
-target_compile_features(EonMiniEEF_FactoryPresetExport PRIVATE cxx_std_20)
-target_compile_definitions(EonMiniEEF_FactoryPresetExport PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-target_include_directories(EonMiniEEF_FactoryPresetExport PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/EonMiniEEF_artefacts/JuceLibraryCode)
-target_link_libraries(EonMiniEEF_FactoryPresetExport PRIVATE EonMiniEEF juce::juce_audio_utils juce::juce_dsp)
+add_eef_tool(EonMiniEEF_FactoryPresetExport tools/ExportFactoryPresets.cpp)
 
 # Fast, headless regression checks.  These are intentionally registered with
 # CTest so CI can run `ctest --test-dir Build -C Release --output-on-failure`
@@ -103,66 +94,38 @@ endif()
 # response instead of asserting it.  Not registered with CTest: it prints a
 # table, and the numbers move with every DSP change, so it belongs to a report
 # rather than to a pass/fail gate.
-add_executable(EonMiniEEF_SawSweep tools/SawSweep.cpp)
-target_compile_features(EonMiniEEF_SawSweep PRIVATE cxx_std_20)
-target_compile_definitions(EonMiniEEF_SawSweep PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-target_include_directories(EonMiniEEF_SawSweep PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/EonMiniEEF_artefacts/JuceLibraryCode)
-target_link_libraries(EonMiniEEF_SawSweep PRIVATE EonMiniEEF juce::juce_audio_utils juce::juce_dsp)
+add_eef_tool(EonMiniEEF_SawSweep tools/SawSweep.cpp)
 
 # Times the real processBlock() under a worst-case voice load.  The older
 # cpu-smoke in run_dsp_sanity.py times a Python re-implementation, which says
 # nothing about the shipping code; this one calls the processor.
-add_executable(EonMiniEEF_CpuProbe tools/CpuProbe.cpp)
-target_compile_features(EonMiniEEF_CpuProbe PRIVATE cxx_std_20)
-target_compile_definitions(EonMiniEEF_CpuProbe PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-target_include_directories(EonMiniEEF_CpuProbe PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/EonMiniEEF_artefacts/JuceLibraryCode)
-target_link_libraries(EonMiniEEF_CpuProbe PRIVATE EonMiniEEF juce::juce_audio_utils juce::juce_dsp)
+add_eef_tool(EonMiniEEF_CpuProbe tools/CpuProbe.cpp)
 
 # Offline WAV renderer for ears-on verification without a DAW.  Renders a
 # 4-note chord through the selected factory preset so users can listen to the
 # synth offline.  Run: EonMiniEEF_RenderWav <preset 0-33> <out.wav>
-add_executable(EonMiniEEF_RenderWav tools/RenderWav.cpp)
-target_compile_features(EonMiniEEF_RenderWav PRIVATE cxx_std_20)
-target_compile_definitions(EonMiniEEF_RenderWav PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-target_include_directories(EonMiniEEF_RenderWav PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/EonMiniEEF_artefacts/JuceLibraryCode)
-target_link_libraries(EonMiniEEF_RenderWav PRIVATE EonMiniEEF juce::juce_audio_utils juce::juce_dsp juce::juce_audio_formats)
+add_eef_tool(EonMiniEEF_RenderWav tools/RenderWav.cpp juce::juce_audio_formats)
 
 # Roadmap step A: drive-stage THD/harmonic baseline.  Run directly:
 #   ./Build-Git2/EonMiniEEF_ThdProbe
-add_executable(EonMiniEEF_ThdProbe tools/ThdProbe.cpp)
-target_compile_features(EonMiniEEF_ThdProbe PRIVATE cxx_std_20)
-target_compile_definitions(EonMiniEEF_ThdProbe PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-target_include_directories(EonMiniEEF_ThdProbe PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/EonMiniEEF_artefacts/JuceLibraryCode)
-target_link_libraries(EonMiniEEF_ThdProbe PRIVATE EonMiniEEF juce::juce_audio_utils juce::juce_dsp)
+add_eef_tool(EonMiniEEF_ThdProbe tools/ThdProbe.cpp)
 
 # Per-waveform harmonic baseline.  Unlike ThdProbe, which drives a sine to
 # isolate the saturation stage, this one renders each oscillator shape on its
 # own so the saw / square / triangle spectra have a recorded reference.  The
 # gates only assert that the measurement is sound and reproducible; the
 # numbers are the baseline that later waveform work is compared against.
-add_executable(EonMiniEEF_WaveHarmonics tools/WaveHarmonics.cpp)
-target_compile_features(EonMiniEEF_WaveHarmonics PRIVATE cxx_std_20)
-target_compile_definitions(EonMiniEEF_WaveHarmonics PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-target_include_directories(EonMiniEEF_WaveHarmonics PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/EonMiniEEF_artefacts/JuceLibraryCode)
-target_link_libraries(EonMiniEEF_WaveHarmonics PRIVATE EonMiniEEF juce::juce_audio_utils juce::juce_dsp)
+add_eef_tool(EonMiniEEF_WaveHarmonics tools/WaveHarmonics.cpp)
 
 add_test(NAME wave_harmonic_baseline
     COMMAND $<TARGET_FILE:EonMiniEEF_WaveHarmonics>)
 
 # Pitch bend +/-2 semitones and CC64 sustain. Headless processor render.
-add_executable(EonMiniEEF_MidiContract tools/MidiContract.cpp)
-target_compile_features(EonMiniEEF_MidiContract PRIVATE cxx_std_20)
-target_compile_definitions(EonMiniEEF_MidiContract PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-target_include_directories(EonMiniEEF_MidiContract PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/EonMiniEEF_artefacts/JuceLibraryCode)
-target_link_libraries(EonMiniEEF_MidiContract PRIVATE EonMiniEEF juce::juce_audio_utils juce::juce_dsp)
+add_eef_tool(EonMiniEEF_MidiContract tools/MidiContract.cpp)
 add_test(NAME midi_contract COMMAND $<TARGET_FILE:EonMiniEEF_MidiContract>)
 set_tests_properties(wave_harmonic_baseline PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
 # Editor geometry, caption fit and value text at every supported window size.
-add_executable(EonMiniEEF_EditorContract tools/EditorContract.cpp)
-target_compile_features(EonMiniEEF_EditorContract PRIVATE cxx_std_20)
-target_compile_definitions(EonMiniEEF_EditorContract PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-target_include_directories(EonMiniEEF_EditorContract PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/EonMiniEEF_artefacts/JuceLibraryCode)
-target_link_libraries(EonMiniEEF_EditorContract PRIVATE EonMiniEEF juce::juce_audio_utils juce::juce_dsp)
+add_eef_tool(EonMiniEEF_EditorContract tools/EditorContract.cpp)
 add_test(NAME editor_contract COMMAND $<TARGET_FILE:EonMiniEEF_EditorContract>)

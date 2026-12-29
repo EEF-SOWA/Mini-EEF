@@ -65,7 +65,8 @@ public:
 #endif
     }
 
-    static juce::Font panelFont (float height, bool emphatic = false, float horizontalScale = 0.98f)
+    static juce::Font panelFont (float height, bool emphatic = false, float horizontalScale = 0.98f,
+                                 float kerning = -1.0f)
     {
         // A humanist sans-serif keeps the hardware hierarchy but feels calmer
         // and more refined than the previous technical monospaced face.
@@ -73,22 +74,9 @@ public:
                                                height,
                                                emphatic ? juce::Font::bold : juce::Font::plain)
                                    .withHorizontalScale (juce::jlimit (0.97f, 1.02f, horizontalScale))
-                                   .withKerningFactor (emphatic ? 0.055f : 0.025f));
-    }
-
-    static juce::Font displayFont (float height)
-    {
-        return juce::Font (juce::FontOptions (interfaceFontFamily(), height, juce::Font::bold)
-                                   .withHorizontalScale (0.98f)
-                                   .withKerningFactor (0.085f));
-    }
-
-    static juce::Font readoutFont (float height)
-    {
-        return juce::Font (juce::FontOptions (interfaceFontFamily(),
-                                               height, juce::Font::bold)
-                                   .withHorizontalScale (0.98f)
-                                   .withKerningFactor (0.035f));
+                                   .withKerningFactor (kerning < 0.0f
+                                                           ? (emphatic ? 0.055f : 0.025f)
+                                                           : kerning));
     }
 
     static juce::Font signatureFont (float height)
@@ -264,7 +252,6 @@ private:
     EonAnalogLookAndFeel analogLookAndFeel;
     bool windowSharingConfigured = false;
     void knob(juce::Slider&, const juce::String&, EonAnalogLookAndFeel::DialGrade = EonAnalogLookAndFeel::standard);
-    void applyPreset (int index);
     void savePreset();
     void loadPreset();
     EonMiniEEFProcessor& processor;
@@ -278,16 +265,8 @@ private:
     juce::Slider lfoRate, lfoDepth, lfoPitch, velocityAmount;
     std::array<juce::Slider, 4> modAmount;
     juce::Slider fxWet, delayTime, delayFeedback, delayStereo, chorusDepth, chorusRate, chorusMix, reverbMix, reverbModulation;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> osc1Attachment, osc2Attachment, osc3Attachment, osc4Attachment, modeAttachment, filterModeAttachment;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> oversamplingAttachment;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> driveCurveAttachment;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> lfoShapeAttachment;
-    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 4> oscLevelAttachment, oscCoarseAttachment, oscFineAttachment, oscPhaseAttachment, oscPanAttachment, oscPulseWidthAttachment;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> noiseMixAttachment, subOscLevelAttachment, oscSyncAttachment, amDepthAttachment, unisonVoicesAttachment, unisonDetuneAttachment, unisonSpreadAttachment, unisonPhaseAttachment, unisonDriftAttachment, voiceVarianceAttachment, attackAttachment, decayAttachment, sustainAttachment, releaseAttachment, envCurveAttachment, cutoffAttachment, resonanceAttachment, filterDriveAttachment, gainAttachment, driveAttachment, ampSatAttachment;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> filterAttackAttachment, filterDecayAttachment, filterSustainAttachment, filterReleaseAttachment, filterEnvAmountAttachment;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> lfoRateAttachment, lfoDepthAttachment, lfoPitchAttachment, velocityAttachment;
-    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 4> modAmountAttachment;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> fxWetAttachment, delayTimeAttachment, delayFeedbackAttachment, delayStereoAttachment, chorusDepthAttachment, chorusRateAttachment, chorusMixAttachment, reverbMixAttachment, reverbModulationAttachment;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> comboAttachments;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> sliderAttachments;
     void drawReadout (juce::Graphics&) const;
     void refreshReadout();
     void rebuildWoodCache();

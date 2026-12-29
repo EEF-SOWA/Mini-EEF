@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "FactoryPresets.h"
+#include <cmath>
 
 #if JUCE_MAC
 #include <objc/message.h>
@@ -8,207 +9,303 @@
 
 namespace
 {
-// Analogue-synth palette: walnut cheeks bolted to one black anodised face
-// with cream silk-screening.  Hardware panels are a single sheet, so sections
-// are etched into the face instead of stacked as cards.
-using EonPalette::ink;
-const juce::Colour bg     (0xff241c16);
-const juce::Colour walnut (0xff33241a);
+using namespace eon::style;
 
-using Look = EonAnalogLookAndFeel;
-// A wider margin than a digital panel would use, so the walnut cheeks and the
-// top rail actually read as a cabinet around the instrument, not a border.
-constexpr int contentMargin = 48;
-constexpr int moduleGap = 8;
-constexpr int inset = 12;
-constexpr int contentTop = 88;
-constexpr int bottomMargin = 16;
-constexpr int sectionHeader = 40;
-constexpr int controlHeight = 32;
-constexpr int oscillatorHeight = 256;
-constexpr int stripHeight = 116;
-constexpr int lowerHeight = 188;
-constexpr int fxHeight = 112;
-constexpr int minimumEditorWidth = 1200;
-constexpr int minimumEditorHeight = 800;
-static_assert (contentTop + oscillatorHeight + stripHeight + lowerHeight + fxHeight
-                   + 3 * moduleGap + bottomMargin == minimumEditorHeight,
-               "minimum editor height drifted from the layout constants");
+juce::String dot() { return juce::String::charToString (0x00B7); }
 
-using Area = juce::Rectangle<int>;
-
-// paint() and resized() both read these areas, so etched outlines and
-// controls cannot drift apart.
-struct EditorLayout
-{
-    Area readout, quality, patch, actions, meter;
-    Area hero, strip, envelope, filter, modulation, fx;
-    std::array<Area, 3> layers;
-
-    EditorLayout (int width, int height)
-    {
-        auto header = Area (contentMargin, 28, width - 2 * contentMargin, controlHeight);
-        meter = header.removeFromRight (160).withY (12).withHeight (60);
-        header.removeFromRight (24);
-        actions = header.removeFromRight (3 * 56 + 2 * 8);
-        header.removeFromRight (16);
-        patch = header.removeFromRight (168);
-        header.removeFromRight (16);
-        quality = header.removeFromRight (112);
-        header.removeFromRight (24);
-        readout = header.removeFromRight (176).withY (14).withHeight (46);
-
-        // Height above the minimum goes mostly to the oscillators, so a taller
-        // window opens up the hero instead of leaving one empty band.
-        const int extra = height - minimumEditorHeight;
-        auto body = Area (contentMargin, contentTop, width - 2 * contentMargin,
-                          height - contentTop - bottomMargin);
-        auto oscillators = body.removeFromTop (oscillatorHeight + extra / 2);
-        body.removeFromTop (moduleGap);
-        strip = body.removeFromTop (stripHeight);
-        body.removeFromTop (moduleGap);
-        auto lower = body.removeFromTop (lowerHeight + extra / 4);
-        body.removeFromTop (moduleGap);
-        fx = body;
-
-        hero = oscillators.removeFromLeft (oscillators.getWidth() * 44 / 100);
-        oscillators.removeFromLeft (moduleGap);
-        const int layerHeight = (oscillators.getHeight() - 2 * moduleGap) / 3;
-        for (auto& layer : layers)
-        {
-            layer = oscillators.removeFromTop (layerHeight);
-            oscillators.removeFromTop (moduleGap);
-        }
-
-        const int lowerWidth = lower.getWidth() - 2 * moduleGap;
-        envelope = lower.removeFromLeft (lowerWidth * 35 / 100);
-        lower.removeFromLeft (moduleGap);
-        filter = lower.removeFromLeft (lowerWidth * 32 / 100);
-        lower.removeFromLeft (moduleGap);
-        modulation = lower;
-    }
-};
-
-Area contentOf (Area section)
-{
-    return section.withTrimmedTop (sectionHeader).withTrimmedBottom (4).reduced (inset, 0);
-}
-
-// Selectors that belong to a whole section sit at the right of its title row.
-Area titleRowSlot (Area section, int width)
-{
-    return { section.getRight() - inset - width, section.getY() + 2, width, controlHeight };
-}
-
-void layOutRow (Area row, std::initializer_list<juce::Slider*> dials)
+void layOutRow (juce::Rectangle<int> row, std::initializer_list<juce::Slider*> dials)
 {
     const int count = (int) dials.size();
     int index = 0;
     for (auto* dial : dials)
     {
         const int left = row.getWidth() * index / count;
-        dial->setBounds (row.getX() + left, row.getY(), row.getWidth() * (index + 1) / count - left, row.getHeight());
+        dial->setBounds (row.getX() + left, row.getY(),
+                         row.getWidth() * (index + 1) / count - left, row.getHeight());
         ++index;
     }
 }
 
-Area takeRow (Area& area, Look::DialGrade grade) { return area.removeFromTop (Look::dialRowHeight (grade)); }
-
-Area selectorBeside (Area& row, int width)
+juce::Rectangle<int> captionAbove (juce::Rectangle<int> control)
 {
-    const auto slot = row.removeFromLeft (width);
-    row.removeFromLeft (8);
-    return slot.withHeight ((int) Look::dialDiameter (Look::standard)).withSizeKeepingCentre (width, controlHeight);
+    return { control.getX(), control.getY() - (int) labelGap - (int) micro.lineHeight,
+             control.getWidth(), (int) micro.lineHeight };
+}
 }
 
-constexpr int meterRowY[] { 44, 60 };
-}
-
-EonMiniEEFEditor::EonMiniEEFEditor(EonMiniEEFProcessor& p):AudioProcessorEditor(p),processor(p)
+EonMiniEEFEditor::EonMiniEEFEditor (EonMiniEEFProcessor& p)
+    : AudioProcessorEditor (p), pluginProcessor (p)
 {
-    setLookAndFeel (&analogLookAndFeel);
+    setLookAndFeel (&eonLookAndFeel);
+    setOpaque (true);
+
+    // Header: reading order is QUALITY, PATCH, INIT, SAVE, LOAD.
+    bindCombo (oversamplingMode, ParamIDs::oversampling, "QUALITY",
+               { "1x Eco", "2x Quality", "4x High", "8x Ultra" },
+               "QUALITY - choose oversampling");
+
     presetMenu.addItemList (FactoryPresets::names(), 1);
     presetMenu.setSelectedItemIndex (0, juce::dontSendNotification);
-    presetMenu.setColour(juce::ComboBox::textColourId, ink);
-    presetMenu.onChange = [this] { FactoryPresets::apply (processor, presetMenu.getSelectedItemIndex()); };
+    presetMenu.setColour (juce::ComboBox::textColourId, inkSecondary);
+    presetMenu.setTitle ("PATCH");
+    presetMenu.setTooltip ("PATCH - choose a factory preset");
+    presetMenu.setWantsKeyboardFocus (true);
+    presetMenu.setMouseClickGrabsKeyboardFocus (true);
+    presetMenu.setRepaintsOnMouseActivity (true);
+    presetMenu.setExplicitFocusOrder (++focusOrderCursor);
     addAndMakeVisible (presetMenu);
-    oversamplingMode.addItemList ({ "1x Eco", "2x Quality", "4x High", "8x Ultra" }, 1);
-    oversamplingMode.setColour (juce::ComboBox::textColourId, ink);
-    addAndMakeVisible (oversamplingMode);
-    driveCurveMode.addItemList ({ "SYM", "ASYM", "TUBE" }, 1);
-    driveCurveMode.setColour (juce::ComboBox::textColourId, ink);
-    addAndMakeVisible (driveCurveMode);
-    lfoShapeMode.addItemList ({"SINE","TRI","S&H"}, 1);
-    lfoShapeMode.setColour (juce::ComboBox::textColourId, ink);
-    addAndMakeVisible (lfoShapeMode);
-    for (auto* button : { &initButton, &saveButton, &loadButton })
+    presetMenu.onChange = [this]
     {
-        button->setColour (juce::TextButton::textColourOffId, ink);
-        addAndMakeVisible (button);
-    }
-    initButton.onClick = [this] { FactoryPresets::apply (processor, 0); presetMenu.setSelectedItemIndex (0, juce::dontSendNotification); };
+        FactoryPresets::apply (pluginProcessor, presetMenu.getSelectedItemIndex());
+        pulsePreset();
+    };
+
+    prepareButton (initButton, "INIT - reset all parameters to Init");
+    prepareButton (saveButton, "SAVE - write the current patch to a .eonpreset file");
+    prepareButton (loadButton, "LOAD - open a .eonpreset file");
+    initButton.onClick = [this]
+    {
+        FactoryPresets::apply (pluginProcessor, 0);
+        presetMenu.setSelectedItemIndex (0, juce::dontSendNotification);
+        pulsePreset();
+    };
     saveButton.onClick = [this] { savePreset(); };
     loadButton.onClick = [this] { loadPreset(); };
-    osc1Wave.addItemList({"Saw","Square","Triangle","Sine","Analog"},1); osc2Wave.addItemList({"Saw","Square","Triangle","Sine","Analog"},1); osc3Wave.addItemList({"Saw","Square","Triangle","Sine","Analog"},1); osc4Wave.addItemList({"Saw","Square","Triangle","Sine","Analog"},1); voiceMode.addItemList({"Poly","Mono"},1); filterMode.addItemList({"LPF","HPF","BPF","LPF24"},1);
-    for(auto* c:{&osc1Wave,&osc2Wave,&osc3Wave,&osc4Wave,&voiceMode,&filterMode}){c->setColour(juce::ComboBox::textColourId,ink);addAndMakeVisible(c);}
-    comboAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::osc1Wave,osc1Wave));
-    comboAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::osc2Wave,osc2Wave));
-    comboAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::osc3Wave,osc3Wave));
-    comboAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::osc4Wave,osc4Wave));
-    comboAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::voiceMode,voiceMode));
-    comboAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::filterMode,filterMode));
-    comboAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::oversampling,oversamplingMode));
-    comboAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::driveCurve,driveCurveMode));
-    comboAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.apvts,ParamIDs::lfoShape,lfoShapeMode));
-    auto bind = [&] (juce::Slider& s, const char* id, const juce::String& name,
-                     EonAnalogLookAndFeel::DialGrade grade = EonAnalogLookAndFeel::standard)
-    {
-        knob (s, name, grade);
-        sliderAttachments.emplace_back (std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.apvts, id, s));
-        // The attachment installs the raw parameter text, so this comes after it.
-        s.textFromValueFunction = [parameter = juce::String (id)] (double value) { return editorValueText (parameter, value); };
-    };
-    constexpr std::array<const char*, 4> levelIds { ParamIDs::osc1Level, ParamIDs::osc2Level, ParamIDs::osc3Level, ParamIDs::osc4Level };
-    constexpr std::array<const char*, 4> coarseIds { ParamIDs::osc1Coarse, ParamIDs::osc2Coarse, ParamIDs::osc3Coarse, ParamIDs::osc4Coarse };
-    constexpr std::array<const char*, 4> fineIds { ParamIDs::osc1Fine, ParamIDs::osc2Fine, ParamIDs::osc3Fine, ParamIDs::osc4Fine };
-    constexpr std::array<const char*, 4> phaseIds { ParamIDs::osc1Phase, ParamIDs::osc2Phase, ParamIDs::osc3Phase, ParamIDs::osc4Phase };
-    constexpr std::array<const char*, 4> panIds { ParamIDs::osc1Pan, ParamIDs::osc2Pan, ParamIDs::osc3Pan, ParamIDs::osc4Pan };
-    constexpr std::array<const char*, 4> pulseWidthIds { ParamIDs::osc1PulseWidth, ParamIDs::osc2PulseWidth, ParamIDs::osc3PulseWidth, ParamIDs::osc4PulseWidth };
+
+    constexpr std::array<const char*, 4> waveIds { ParamIDs::osc1Wave, ParamIDs::osc2Wave,
+                                                   ParamIDs::osc3Wave, ParamIDs::osc4Wave };
+    constexpr std::array<const char*, 4> levelIds { ParamIDs::osc1Level, ParamIDs::osc2Level,
+                                                    ParamIDs::osc3Level, ParamIDs::osc4Level };
+    constexpr std::array<const char*, 4> coarseIds { ParamIDs::osc1Coarse, ParamIDs::osc2Coarse,
+                                                     ParamIDs::osc3Coarse, ParamIDs::osc4Coarse };
+    constexpr std::array<const char*, 4> fineIds { ParamIDs::osc1Fine, ParamIDs::osc2Fine,
+                                                   ParamIDs::osc3Fine, ParamIDs::osc4Fine };
+    constexpr std::array<const char*, 4> phaseIds { ParamIDs::osc1Phase, ParamIDs::osc2Phase,
+                                                    ParamIDs::osc3Phase, ParamIDs::osc4Phase };
+    constexpr std::array<const char*, 4> panIds { ParamIDs::osc1Pan, ParamIDs::osc2Pan,
+                                                  ParamIDs::osc3Pan, ParamIDs::osc4Pan };
+    constexpr std::array<const char*, 4> pulseWidthIds { ParamIDs::osc1PulseWidth, ParamIDs::osc2PulseWidth,
+                                                         ParamIDs::osc3PulseWidth, ParamIDs::osc4PulseWidth };
+    std::array<juce::ComboBox*, 4> waveBoxes { &osc1Wave, &osc2Wave, &osc3Wave, &osc4Wave };
+    constexpr std::array<const char*, 6> dialNames { "LEVEL", "COARSE", "FINE", "PHASE", "PAN", "PULSE WIDTH" };
+
     for (size_t oscillator = 0; oscillator < 4; ++oscillator)
     {
-        const auto large = oscillator == 0 ? Look::hero : Look::compact;
-        const auto small = oscillator == 0 ? Look::primary : Look::compact;
-        bind (oscLevel[oscillator], levelIds[oscillator], "LEVEL", large);
-        bind (oscCoarse[oscillator], coarseIds[oscillator], "COARSE", large);
-        bind (oscFine[oscillator], fineIds[oscillator], "FINE", large);
-        bind (oscPhase[oscillator], phaseIds[oscillator], "PHASE", small);
-        bind (oscPan[oscillator], panIds[oscillator], "PAN", small);
-        bind (oscPulseWidth[oscillator], pulseWidthIds[oscillator], "PULSE WIDTH", small);
-        for (auto* dial : { &oscLevel[oscillator], &oscCoarse[oscillator], &oscFine[oscillator],
-                            &oscPhase[oscillator], &oscPan[oscillator], &oscPulseWidth[oscillator] })
-            dial->setTitle ("OSC " + juce::String (oscillator + 1) + " " + dial->getName());
+        const auto titlePrefix = "OSC " + juce::String ((int) oscillator + 1) + " ";
+        bindCombo (*waveBoxes[oscillator], waveIds[oscillator], "WAVE",
+                   { "Saw", "Square", "Triangle", "Sine", "Analog" },
+                   "WAVE - choose oscillator " + juce::String ((int) oscillator + 1) + " waveform");
+
+        std::array<juce::Slider*, 6> oscDials {
+            &oscLevel[oscillator], &oscCoarse[oscillator], &oscFine[oscillator],
+            &oscPhase[oscillator], &oscPan[oscillator], &oscPulseWidth[oscillator]
+        };
+        const std::array<const char*, 6> ids {
+            levelIds[oscillator], coarseIds[oscillator], fineIds[oscillator],
+            phaseIds[oscillator], panIds[oscillator], pulseWidthIds[oscillator]
+        };
+        for (size_t dial = 0; dial < oscDials.size(); ++dial)
+        {
+            const bool large = oscillator == 0;
+            const auto grade = large ? (dial < 3 ? eon::style::DialGrade::hero
+                                                 : eon::style::DialGrade::primary)
+                                     : eon::style::DialGrade::compact;
+            bindDial (*oscDials[dial], ids[dial], dialNames[dial], grade, titlePrefix + dialNames[dial]);
+        }
     }
-    // Short engraved labels keep all six filter/output knobs legible at the
-    // 1200 px minimum width; the full names stay on the parameters themselves.
-    bind(noiseMix,ParamIDs::noiseMix,"NOISE"); bind(subOscLevel,ParamIDs::subOscLevel,"SUB"); bind(oscSync,ParamIDs::oscSync,"SYNC"); bind(amDepth,ParamIDs::amDepth,"AM DEPTH"); bind(unisonVoices,ParamIDs::unisonVoices,"UNISON"); bind(unisonDetune,ParamIDs::unisonDetune,"DETUNE"); bind(unisonSpread,ParamIDs::unisonSpread,"SPREAD"); bind(unisonPhase,ParamIDs::unisonPhase,"UNI PHASE"); bind(unisonDrift,ParamIDs::unisonDrift,"DRIFT"); bind(voiceVariance,ParamIDs::voiceVariance,"VOICE VAR"); bind(attack,ParamIDs::attack,"ATTACK"); bind(decay,ParamIDs::decay,"DECAY"); bind(sustain,ParamIDs::sustain,"SUSTAIN"); bind(release,ParamIDs::release,"RELEASE"); bind(envCurve,ParamIDs::envCurve,"ENV CRV"); bind(cutoff,ParamIDs::cutoff,"CUTOFF"); bind(resonance,ParamIDs::resonance,"RESO"); bind(filterDrive,ParamIDs::filterDrive,"FLT DRV"); bind(gain,ParamIDs::gain,"OUTPUT"); bind(drive,ParamIDs::drive,"DRIVE"); bind(ampSaturation,ParamIDs::ampSat,"SAT");
-    bind(lfoRate,ParamIDs::lfoRate,"LFO RATE"); bind(lfoDepth,ParamIDs::lfoDepth,"LFO CUTOFF"); bind(lfoPitch,ParamIDs::lfoPitch,"LFO PITCH"); bind(velocityAmount,ParamIDs::velocityAmount,"VELOCITY");
+
+    // Row B: VOICE · UNISON · MIX.
+    bindCombo (voiceMode, ParamIDs::voiceMode, "VOICE", { "Poly", "Mono" },
+               "VOICE - choose poly or mono");
+    bindDial (unisonVoices, ParamIDs::unisonVoices, "UNISON", eon::style::DialGrade::standard);
+    bindDial (unisonDetune, ParamIDs::unisonDetune, "DETUNE", eon::style::DialGrade::standard);
+    bindDial (unisonSpread, ParamIDs::unisonSpread, "SPREAD", eon::style::DialGrade::standard);
+    bindDial (unisonPhase, ParamIDs::unisonPhase, "UNI PHASE", eon::style::DialGrade::standard);
+    bindDial (unisonDrift, ParamIDs::unisonDrift, "DRIFT", eon::style::DialGrade::standard);
+    bindDial (voiceVariance, ParamIDs::voiceVariance, "VOICE VAR", eon::style::DialGrade::standard);
+    bindDial (noiseMix, ParamIDs::noiseMix, "NOISE", eon::style::DialGrade::standard);
+    bindDial (subOscLevel, ParamIDs::subOscLevel, "SUB", eon::style::DialGrade::standard);
+    bindDial (oscSync, ParamIDs::oscSync, "SYNC", eon::style::DialGrade::standard);
+    bindDial (amDepth, ParamIDs::amDepth, "AM DEPTH", eon::style::DialGrade::standard);
+
+    // Row C: envelope, filter/output, modulation.
+    bindDial (attack, ParamIDs::attack, "ATTACK", eon::style::DialGrade::standard);
+    bindDial (decay, ParamIDs::decay, "DECAY", eon::style::DialGrade::standard);
+    bindDial (sustain, ParamIDs::sustain, "SUSTAIN", eon::style::DialGrade::standard);
+    bindDial (release, ParamIDs::release, "RELEASE", eon::style::DialGrade::standard);
+    bindDial (envCurve, ParamIDs::envCurve, "ENV CRV", eon::style::DialGrade::standard);
+    bindDial (filterAttack, ParamIDs::filterAttack, "F ATK", eon::style::DialGrade::standard);
+    bindDial (filterDecay, ParamIDs::filterDecay, "F DEC", eon::style::DialGrade::standard);
+    bindDial (filterSustain, ParamIDs::filterSustain, "F SUS", eon::style::DialGrade::standard);
+    bindDial (filterRelease, ParamIDs::filterRelease, "F REL", eon::style::DialGrade::standard);
+    bindDial (filterEnvAmount, ParamIDs::filterEnvAmount, "F AMT", eon::style::DialGrade::standard);
+
+    bindCombo (filterMode, ParamIDs::filterMode, "FILTER", { "LPF", "HPF", "BPF", "LPF24" },
+               "FILTER - choose filter type");
+    bindDial (cutoff, ParamIDs::cutoff, "CUTOFF", eon::style::DialGrade::standard);
+    bindDial (resonance, ParamIDs::resonance, "RESO", eon::style::DialGrade::standard);
+    bindDial (filterDrive, ParamIDs::filterDrive, "FLT DRV", eon::style::DialGrade::standard);
+    bindCombo (driveCurveMode, ParamIDs::driveCurve, "CURVE", { "SYM", "ASYM", "TUBE" },
+               "CURVE - choose drive curve");
+    bindDial (drive, ParamIDs::drive, "DRIVE", eon::style::DialGrade::standard);
+    bindDial (ampSaturation, ParamIDs::ampSat, "SAT", eon::style::DialGrade::standard);
+    bindDial (gain, ParamIDs::gain, "OUTPUT", eon::style::DialGrade::standard);
+
+    bindCombo (lfoShapeMode, ParamIDs::lfoShape, "SHAPE", { "SINE", "TRI", "S&H" },
+               "SHAPE - choose LFO waveform");
+    bindDial (lfoRate, ParamIDs::lfoRate, "LFO RATE", eon::style::DialGrade::standard);
+    bindDial (lfoDepth, ParamIDs::lfoDepth, "LFO CUTOFF", eon::style::DialGrade::standard);
+    bindDial (lfoPitch, ParamIDs::lfoPitch, "LFO PITCH", eon::style::DialGrade::standard);
+    bindDial (velocityAmount, ParamIDs::velocityAmount, "VELOCITY", eon::style::DialGrade::standard);
     for (int slot = 0; slot < 4; ++slot)
-    {
-        bind (
-            modAmount[static_cast<size_t> (slot)], ParamIDs::modAmount (slot),
-            "AMT " + juce::String (slot + 1));
-        modAmount[static_cast<size_t> (slot)].setTitle ("MOD AMOUNT " + juce::String (slot + 1));
-    }
-    bind(filterAttack,ParamIDs::filterAttack,"F ATK"); bind(filterDecay,ParamIDs::filterDecay,"F DEC"); bind(filterSustain,ParamIDs::filterSustain,"F SUS"); bind(filterRelease,ParamIDs::filterRelease,"F REL"); bind(filterEnvAmount,ParamIDs::filterEnvAmount,"F AMT");
-    bind(fxWet,ParamIDs::fxWet,"FX WET"); bind(delayTime,ParamIDs::delayTime,"DLY TIME"); bind(delayFeedback,ParamIDs::delayFeedback,"DLY FDBK"); bind(delayStereo,ParamIDs::delayStereo,"DLY WIDE"); bind(chorusDepth,ParamIDs::chorusDepth,"CHO DEPTH"); bind(chorusRate,ParamIDs::chorusRate,"CHO RATE"); bind(chorusMix,ParamIDs::chorusMix,"CHO MIX"); bind(reverbMix,ParamIDs::reverbMix,"REVERB"); bind(reverbModulation,ParamIDs::reverbModulation,"RVB MOD");
-    // Keep every physical control visible, but never shrink the panel into the
-    // former overlapping layout. Hosts can still scale beyond this minimum.
+        bindDial (modAmount[(size_t) slot], ParamIDs::modAmount (slot),
+                  "AMT " + juce::String (slot + 1), eon::style::DialGrade::standard,
+                  "MOD AMOUNT " + juce::String (slot + 1));
+
+    // Row D: Global FX.
+    bindDial (fxWet, ParamIDs::fxWet, "FX WET", eon::style::DialGrade::standard);
+    bindDial (delayTime, ParamIDs::delayTime, "DLY TIME", eon::style::DialGrade::standard);
+    bindDial (delayFeedback, ParamIDs::delayFeedback, "DLY FDBK", eon::style::DialGrade::standard);
+    bindDial (delayStereo, ParamIDs::delayStereo, "DLY WIDE", eon::style::DialGrade::standard);
+    bindDial (chorusDepth, ParamIDs::chorusDepth, "CHO DEPTH", eon::style::DialGrade::standard);
+    bindDial (chorusRate, ParamIDs::chorusRate, "CHO RATE", eon::style::DialGrade::standard);
+    bindDial (chorusMix, ParamIDs::chorusMix, "CHO MIX", eon::style::DialGrade::standard);
+    bindDial (reverbMix, ParamIDs::reverbMix, "REVERB", eon::style::DialGrade::standard);
+    bindDial (reverbModulation, ParamIDs::reverbModulation, "RVB MOD", eon::style::DialGrade::standard);
+
+    syncAllPreviousDialValues();
+
+    // Keep every physical control visible, but never shrink the panel into an
+    // overlapping layout. Hosts can still scale beyond this minimum.
     setResizable (true, true);
-    setResizeLimits (minimumEditorWidth, minimumEditorHeight, 1600, 1000);
-    setSize (1320, 860);
+    setResizeLimits (eon::layout::minimumWidth, eon::layout::minimumHeight,
+                     eon::layout::maximumWidth, eon::layout::maximumHeight);
+    setSize (eon::layout::defaultWidth, eon::layout::defaultHeight);
     timerCallback();
     startTimerHz (30);
 }
+
+void EonMiniEEFEditor::bindCombo (juce::ComboBox& box, const char* paramId, const juce::String& caption,
+                                  const juce::StringArray& items, const juce::String& tooltip)
+{
+    box.addItemList (items, 1);
+    box.setColour (juce::ComboBox::textColourId, inkSecondary);
+    box.setTitle (caption);
+    box.setTooltip (tooltip);
+    box.setWantsKeyboardFocus (true);
+    box.setMouseClickGrabsKeyboardFocus (true);
+    box.setRepaintsOnMouseActivity (true);
+    box.setExplicitFocusOrder (++focusOrderCursor);
+    addAndMakeVisible (box);
+    comboAttachments.emplace_back (
+        std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (pluginProcessor.apvts, paramId, box));
+}
+
+void EonMiniEEFEditor::bindDial (juce::Slider& s, const char* paramId, const juce::String& caption,
+                                 eon::style::DialGrade grade, const juce::String& readoutName)
+{
+    s.setName (caption);
+    s.setTitle (readoutName.isNotEmpty() ? readoutName : caption);
+    s.getProperties().set ("eon.dialGrade", (int) grade);
+    s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    s.setRotaryParameters (dialStartAngle, dialEndAngle, true);
+    s.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    s.setWantsKeyboardFocus (true);
+    s.setMouseClickGrabsKeyboardFocus (true);
+    s.setRepaintsOnMouseActivity (true);
+    s.setTooltip (s.getTitle() + " - drag to adjust, double-click to reset");
+    s.setExplicitFocusOrder (++focusOrderCursor);
+    s.onDragStart = [this, &s]
+    {
+        s.getProperties().set ("eon.dragging", true);
+        s.getProperties().set ("eon.automationTicks", 0);
+        s.getProperties().set ("eon.automationPulse", false);
+        syncPreviousDialValue (s);
+        s.repaint();
+        readoutSlider = &s;
+        refreshReadout();
+    };
+    s.onDragEnd = [this, &s]
+    {
+        s.getProperties().set ("eon.dragging", false);
+        syncPreviousDialValue (s);
+        s.repaint();
+    };
+    s.addKeyListener (this);
+    s.addMouseListener (this, false);
+    addAndMakeVisible (s);
+    dials.push_back (&s);
+    sliderAttachments.emplace_back (
+        std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (pluginProcessor.apvts, paramId, s));
+    // The attachment installs the raw parameter text, so this comes after it.
+    s.textFromValueFunction = [parameter = juce::String (paramId)] (double rawValue)
+    {
+        return editorValueText (parameter, rawValue);
+    };
+}
+
+void EonMiniEEFEditor::prepareButton (juce::TextButton& button, const juce::String& tooltip)
+{
+    button.setColour (juce::TextButton::textColourOffId, ink);
+    button.setColour (juce::TextButton::textColourOnId, ink);
+    button.setTooltip (tooltip);
+    button.setWantsKeyboardFocus (true);
+    button.setMouseClickGrabsKeyboardFocus (true);
+    button.setRepaintsOnMouseActivity (true);
+    button.setExplicitFocusOrder (++focusOrderCursor);
+    addAndMakeVisible (button);
+}
+
+void EonMiniEEFEditor::syncPreviousDialValue (juce::Slider& dial)
+{
+    for (size_t index = 0; index < dials.size(); ++index)
+    {
+        if (dials[index] == &dial)
+        {
+            if (index < previousDialValues.size())
+                previousDialValues[index] = dial.getValue();
+            return;
+        }
+    }
+}
+
+void EonMiniEEFEditor::syncAllPreviousDialValues()
+{
+    previousDialValues.resize (dials.size());
+    for (size_t index = 0; index < dials.size(); ++index)
+        previousDialValues[index] = dials[index]->getValue();
+}
+
+void EonMiniEEFEditor::clearAutomationPulses()
+{
+    for (auto* dial : dials)
+    {
+        const bool hadPulse = (bool) dial->getProperties().getWithDefault ("eon.automationPulse", false);
+        dial->getProperties().set ("eon.automationTicks", 0);
+        dial->getProperties().set ("eon.automationPulse", false);
+        if (hadPulse)
+            dial->repaint();
+    }
+}
+
+bool EonMiniEEFEditor::keyPressed (const juce::KeyPress& key, juce::Component* originatingComponent)
+{
+    auto* slider = dynamic_cast<juce::Slider*> (originatingComponent);
+    if (slider == nullptr || key.getModifiers().isAnyModifierKeyDown())
+        return false;
+    const bool isArrow = key == juce::KeyPress::leftKey || key == juce::KeyPress::rightKey
+                         || key == juce::KeyPress::upKey || key == juce::KeyPress::downKey;
+    if (! isArrow)
+        return false;
+    // ScopedDragNotification clears eon.dragging after option-click/wheel/double-click resets even while the mouse is down.
+    if ((bool) slider->getProperties().getWithDefault ("eon.dragging", false))
+        return false;
+    // JUCE 8 Slider::keyPressed skips drag notifications; bracket the edit so the
+    // attachment emits beginChangeGesture/endChangeGesture around the value change.
+    juce::Slider::ScopedDragNotification drag (*slider);
+    return slider->keyPressed (key);
+}
+
 void EonMiniEEFEditor::timerCallback()
 {
 #if JUCE_MAC
@@ -232,11 +329,83 @@ void EonMiniEEFEditor::timerCallback()
         }
     }
 #endif
-    const EditorLayout layout (getWidth(), getHeight());
-    const bool leftChanged = meters[0].advance (processor.consumePeakLeft());
-    const bool rightChanged = meters[1].advance (processor.consumePeakRight());
+    const auto layout = eon::layout::makeEditorLayout (getLocalBounds());
+
+    // Keyboard focus rings are painted by the LookAndFeel; repaint on focus changes.
+    auto* focused = juce::Component::getCurrentlyFocusedComponent();
+    while (focused != nullptr && focused->getParentComponent() != this)
+        focused = focused->getParentComponent();
+    if (focused != lastFocusedControl)
+    {
+        if (lastFocusedControl != nullptr)
+            lastFocusedControl->repaint();
+        if (focused != nullptr)
+            focused->repaint();
+        lastFocusedControl = focused;
+    }
+
+    const bool leftChanged = meters[0].advance (pluginProcessor.consumePeakLeft());
+    const bool rightChanged = meters[1].advance (pluginProcessor.consumePeakRight());
     if (leftChanged || rightChanged)
         repaint (layout.meter);
+
+    const bool presetPulseWasActive = presetTicks > 0;
+    if (presetTicks > 0)
+    {
+        --presetTicks;
+        if (presetTicks == 0)
+        {
+            presetMenu.getProperties().set ("eon.presetPulse", false);
+            presetMenu.repaint();
+            repaint (layout.readout);
+        }
+    }
+
+    for (auto* dial : dials)
+    {
+        const int ticks = (int) dial->getProperties().getWithDefault ("eon.automationTicks", 0);
+        if (ticks > 0)
+        {
+            const int remaining = ticks - 1;
+            dial->getProperties().set ("eon.automationTicks", remaining);
+            if (remaining == 0)
+            {
+                dial->getProperties().set ("eon.automationPulse", false);
+                dial->repaint();
+            }
+        }
+    }
+
+    int changedCount = 0;
+    juce::Slider* changedDial = nullptr;
+    for (size_t index = 0; index < dials.size(); ++index)
+    {
+        const double current = dials[index]->getValue();
+        const bool changed = std::abs (current - previousDialValues[index]) > 1.0e-12;
+        const bool dragging = (bool) dials[index]->getProperties().getWithDefault ("eon.dragging", false)
+                              || dials[index]->isMouseButtonDown();
+        if (changed && ! dragging)
+        {
+            ++changedCount;
+            changedDial = dials[index];
+        }
+        previousDialValues[index] = current;
+    }
+
+    if (! presetPulseWasActive && presetTicks == 0)
+    {
+        if (changedCount == 1 && changedDial != nullptr)
+        {
+            changedDial->getProperties().set ("eon.automationTicks", 3);
+            changedDial->getProperties().set ("eon.automationPulse", true);
+            changedDial->repaint();
+        }
+        else if (changedCount >= 2)
+        {
+            pulsePreset();
+        }
+    }
+
     refreshReadout();
 
     std::array<bool, 4> sounding {};
@@ -245,307 +414,157 @@ void EonMiniEEFEditor::timerCallback()
     if (sounding != oscillatorSounding)
     {
         oscillatorSounding = sounding;
-        repaint (layout.hero);
-        for (const auto& layer : layout.layers)
-            repaint (layer);
+        repaint (layout.spine);
     }
 }
+
 void EonMiniEEFEditor::refreshReadout()
 {
-    const auto value = readoutSlider->getTextFromValue (readoutSlider->getValue());
-    if (value == readoutValue && readoutSlider->getTitle() == readoutTitle)
+    if (readoutSlider == nullptr)
         return;
-    readoutValue = value;
+    const auto newValue = readoutSlider->getTextFromValue (readoutSlider->getValue());
+    if (newValue == readoutValue && readoutSlider->getTitle() == readoutTitle)
+        return;
+    readoutValue = newValue;
     readoutTitle = readoutSlider->getTitle();
-    repaint (EditorLayout (getWidth(), getHeight()).readout);
+    if (getWidth() > 0 && getHeight() > 0)
+        repaint (eon::layout::makeEditorLayout (getLocalBounds()).readout);
 }
+
+void EonMiniEEFEditor::pulsePreset()
+{
+    clearAutomationPulses();
+    syncAllPreviousDialValues();
+    presetTicks = 3;
+    presetMenu.getProperties().set ("eon.presetPulse", true);
+    presetMenu.repaint();
+    if (getWidth() > 0 && getHeight() > 0)
+        repaint (eon::layout::makeEditorLayout (getLocalBounds()).readout);
+}
+
 void EonMiniEEFEditor::savePreset()
 {
     fileChooser = std::make_unique<juce::FileChooser> ("Save EON preset", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.eonpreset");
     fileChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
-        [safeThis = juce::Component::SafePointer<EonMiniEEFEditor> (this)] (const juce::FileChooser& chooser) {
-            if (safeThis == nullptr) return;
+        [safeThis = juce::Component::SafePointer<EonMiniEEFEditor> (this)] (const juce::FileChooser& chooser)
+        {
+            if (safeThis == nullptr)
+                return;
             auto file = chooser.getResult();
-            if (file != juce::File()) { juce::MemoryBlock state; safeThis->processor.getStateInformation (state); file.replaceWithData (state.getData(), state.getSize()); }
+            if (file != juce::File())
+            {
+                juce::MemoryBlock state;
+                safeThis->pluginProcessor.getStateInformation (state);
+                file.replaceWithData (state.getData(), state.getSize());
+            }
             safeThis->fileChooser.reset();
         });
 }
+
 void EonMiniEEFEditor::loadPreset()
 {
     fileChooser = std::make_unique<juce::FileChooser> ("Load EON preset", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.eonpreset");
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-        [safeThis = juce::Component::SafePointer<EonMiniEEFEditor> (this)] (const juce::FileChooser& chooser) {
-            if (safeThis == nullptr) return;
+        [safeThis = juce::Component::SafePointer<EonMiniEEFEditor> (this)] (const juce::FileChooser& chooser)
+        {
+            if (safeThis == nullptr)
+                return;
             auto file = chooser.getResult();
-            if (file.existsAsFile()) { juce::MemoryBlock state; if (file.loadFileAsData (state)) safeThis->processor.setStateInformation (state.getData(), (int) state.getSize()); }
+            if (file.existsAsFile())
+            {
+                juce::MemoryBlock state;
+                if (file.loadFileAsData (state))
+                {
+                    safeThis->pluginProcessor.setStateInformation (state.getData(), (int) state.getSize());
+                    safeThis->pulsePreset();
+                }
+            }
             safeThis->fileChooser.reset();
         });
 }
-void EonMiniEEFEditor::knob(juce::Slider& s, const juce::String& name,
-                            EonAnalogLookAndFeel::DialGrade grade)
+
+void EonMiniEEFEditor::paintComboCaption (juce::Graphics& g, const juce::Rectangle<int>& control,
+                                          const juce::String& caption) const
 {
-    s.setName (name);
-    s.setTitle (name);
-    // Declared here rather than inferred by the renderer, so the layout can
-    // size each row from the same constant the renderer draws with.
-    s.getProperties().set ("eon.dialGrade", (int) grade);
-    s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-    // The custom renderer engraves the parameter name at rest and swaps it
-    // for the exact value only while a deliberate gesture is in progress.
-    s.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-    s.onDragStart = [this, &s]
-    {
-        s.getProperties().set ("eon.dragging", true);
-        s.repaint();
-        readoutSlider = &s;
-        refreshReadout();
-    };
-    s.onDragEnd = [&s] { s.getProperties().set ("eon.dragging", false); s.repaint(); };
-    s.setRepaintsOnMouseActivity (true);
-    s.addMouseListener (this, false);
-    addAndMakeVisible (s);
+    eonLookAndFeel.drawText (g, caption, captionAbove (control).toFloat(), micro, inkMuted);
 }
-// Walnut cheeks and the anodised plate never change between resizes, and the
-// grain needs hundreds of strokes, so they are rasterised here, not in paint().
-void EonMiniEEFEditor::rebuildWoodCache()
+
+void EonMiniEEFEditor::paintHeader (juce::Graphics& g, const eon::layout::Editor& layout) const
 {
-    const auto w = getWidth();
-    const auto h = getHeight();
-    if (w <= 0 || h <= 0)
-        return;
+    const auto& look = eonLookAndFeel;
+    look.drawText (g, "EEF-JP8000",
+                   { (float) layout.brand.getX(), (float) layout.brand.getY(),
+                     (float) layout.brand.getWidth(), title.lineHeight },
+                   title, inkOnLight);
+    look.drawText (g, "AOI YUME",
+                   { (float) layout.brand.getX(), (float) (layout.brand.getY() + (int) title.lineHeight),
+                     (float) layout.brand.getWidth(), micro.lineHeight },
+                   micro, inkOnLightMuted);
 
-    // The densest connected display, so the panel stays sharp when its window
-    // moves between monitors without a resize.
-    float scale = 1.0f;
-    const auto& displays = juce::Desktop::getInstance().getDisplays().displays;
-    for (const auto& display : displays)
-        scale = juce::jmax (scale, (float) display.scale);
-    if (displays.isEmpty())
-        scale = 2.0f;
+    look.drawText (g, "QUALITY", layout.quality.toFloat(), micro, inkOnLightMuted);
+    look.drawText (g, "PATCH", layout.patch.toFloat(), micro, inkOnLightMuted);
+    look.drawText (g, "ACTIONS", layout.actions.toFloat(), micro, inkOnLightMuted);
 
-    woodCache = juce::Image (juce::Image::ARGB, juce::roundToInt ((float) w * scale),
-                             juce::roundToInt ((float) h * scale), true);
-    juce::Graphics wood (woodCache);
-    wood.addTransform (juce::AffineTransform::scale (scale));
-    wood.fillAll (bg);
-    juce::ColourGradient cheek (juce::Colour (0xFF8A6440), 0.0f, 0.0f,
-                                walnut, 0.0f, (float) h, false);
-    wood.setGradientFill (cheek);
-    wood.fillRect (0, 0, w, h);
+    look.drawReadout (g, layout.readout.toFloat(), readoutTitle, readoutValue, presetTicks > 0);
+    look.drawMeter (g, layout.meter.toFloat(),
+                    meters[0].litSegments(), meters[1].litSegments(),
+                    meters[0].heldSegment(), meters[1].heldSegment(),
+                    meters[0].clipLatched, meters[1].clipLatched);
+    look.drawSpine (g, layout.spine.toFloat(), oscillatorSounding);
+}
 
-    // Cathedral grain: nested arcs whose centre wanders down the board,
-    // which is what gives flat-sawn walnut its arch pattern.
-    wood.setColour (juce::Colours::black.withAlpha (0.16f));
-    for (int arc = 0; arc < 26; ++arc)
+void EonMiniEEFEditor::paintBays (juce::Graphics& g, const eon::layout::Editor& layout) const
+{
+    const auto& look = eonLookAndFeel;
+
+    look.drawBay (g, layout.heroBay.area.toFloat());
+    look.drawText (g, "OSCILLATOR 1", layout.heroBay.header.toFloat(), body, ink);
+    paintComboCaption (g, layout.osc1Wave, "WAVE");
+
+    look.drawBay (g, layout.stackBay.area.toFloat());
+    for (int index = 0; index < 3; ++index)
     {
-        const float t = (float) arc / 26.0f;
-        const float centreY = (float) h * (0.08f + 0.92f * t);
-        const float centreX = (float) w * (0.5f + 0.22f * std::sin (t * 5.1f));
-        const float radius = (float) w * (0.16f + 0.40f * t);
-        juce::Path band;
-        band.addCentredArc (centreX, centreY, radius, radius * 2.4f,
-                            0.0f, 1.05f, 2.10f, true);
-        wood.strokePath (band, juce::PathStrokeType (0.7f + 0.5f * t,
-                                                     juce::PathStrokeType::curved,
-                                                     juce::PathStrokeType::rounded));
-    }
-    // Fine pore lines running with the grain.
-    for (int line = 0; line < 46; ++line)
-    {
-        const float t = (float) line / 46.0f;
-        const float y = (float) h * (0.02f + 0.96f * t);
-        const float wobble = 5.0f * std::sin (t * 11.0f) + 2.5f * std::sin (t * 27.0f);
-        wood.setColour (juce::Colours::black.withAlpha (0.045f + 0.045f
-                                  * (0.5f + 0.5f * std::sin (t * 19.0f))));
-        wood.drawLine (0.0f, y + wobble, (float) w, y - wobble, 0.8f);
-        wood.setColour (juce::Colour (0xFFC9A273).withAlpha (0.035f));
-        wood.drawLine (0.0f, y + wobble + 1.0f, (float) w, y - wobble + 1.0f, 0.6f);
-    }
-    // Speckle: the open pores that make a satin lacquer look like wood.
-    for (int speck = 0; speck < 320; ++speck)
-    {
-        const float x = std::fmod ((float) speck * 97.13f, (float) w);
-        const float y = std::fmod ((float) speck * 61.77f, (float) h);
-        wood.setColour (juce::Colours::black.withAlpha (0.045f));
-        wood.fillEllipse (x, y, 1.6f, 0.9f);
-    }
-    // One consistent light source: a soft sheen falling from the upper left.
-    juce::ColourGradient sheen (juce::Colour (0x18FFE0B0), 0.0f, 0.0f,
-                                juce::Colours::transparentBlack, (float) w * 0.7f,
-                                (float) h, false);
-    wood.setGradientFill (sheen);
-    wood.fillRect (0, 0, w, h);
-
-    // The cabinet face: one continuous anodised plate between the cheeks.
-    // Etched sections are painted on it later; the plate itself and its
-    // brushing never change after a resize, so they live in the cache.
-    const auto plate = juce::Rectangle<float> ((float) contentMargin - 12.0f, 6.0f,
-                                               (float) w - 2.0f * ((float) contentMargin - 12.0f),
-                                               (float) h - 12.0f);
-    wood.setColour (juce::Colours::black.withAlpha (0.62f));
-    wood.fillRoundedRectangle (plate.expanded (3.0f).translated (0.0f, 2.0f), 9.0f);
-    juce::ColourGradient anodised (juce::Colour (0xFF2C2822), plate.getX(), plate.getY(),
-                                   juce::Colour (0xFF15130F), plate.getRight(), plate.getBottom(), false);
-    wood.setGradientFill (anodised);
-    wood.fillRoundedRectangle (plate, 6.0f);
-    wood.saveState();
-    juce::Path plateClip;
-    plateClip.addRoundedRectangle (plate, 6.0f);
-    wood.reduceClipRegion (plateClip.getBounds().toNearestInt());
-    for (int brushY = (int) plate.getY(); brushY < (int) plate.getBottom(); brushY += 2)
-    {
-        const float phase = 0.5f + 0.5f * std::sin ((float) brushY * 0.9f);
-        wood.setColour (juce::Colours::white.withAlpha (0.007f + 0.010f * phase));
-        wood.fillRect ((int) plate.getX(), brushY, (int) plate.getWidth(), 1);
-    }
-    wood.restoreState();
-    // Lit top edge, shaded bottom edge: a sheet of metal has thickness.
-    wood.setColour (juce::Colour (0xFF8A7C66).withAlpha (0.55f));
-    wood.drawRoundedRectangle (plate.reduced (0.5f), 6.0f, 1.0f);
-    wood.setColour (juce::Colours::black.withAlpha (0.55f));
-    wood.drawLine (plate.getX() + 6.0f, plate.getBottom() - 1.0f,
-                   plate.getRight() - 6.0f, plate.getBottom() - 1.0f, 1.2f);
-
-    // The cheeks are bolted on: one slotted screw per corner, on the wood
-    // rather than the face.  Static geometry, so it lives in the cache.
-    for (const float screwX : { (float) contentMargin * 0.5f,
-                                (float) w - (float) contentMargin * 0.5f })
-        for (const float screwY : { 22.0f, (float) h - 22.0f })
+        const auto& lane = layout.lanes[(size_t) index];
+        look.drawText (g, "OSC " + juce::String (index + 2),
+                       lane.block.withHeight ((int) body.lineHeight).toFloat(), body, ink);
+        if (index < 2)
         {
-            constexpr float head = 7.0f;
-            wood.setColour (juce::Colours::black.withAlpha (0.45f));
-            wood.fillEllipse (screwX - head, screwY - head + 1.4f, head * 2.0f, head * 2.0f);
-            juce::ColourGradient steel (juce::Colour (0xFFB9A98C), screwX - head, screwY - head,
-                                        juce::Colour (0xFF5A4C39), screwX + head, screwY + head, false);
-            wood.setGradientFill (steel);
-            wood.fillEllipse (screwX - head, screwY - head, head * 2.0f, head * 2.0f);
-            wood.setColour (juce::Colours::black.withAlpha (0.62f));
-            wood.drawLine (screwX - head * 0.62f, screwY, screwX + head * 0.62f, screwY, 1.6f);
-            wood.setColour (juce::Colour (0xFFE6D8BD).withAlpha (0.22f));
-            wood.drawLine (screwX - head * 0.62f, screwY - 1.1f,
-                           screwX + head * 0.62f, screwY - 1.1f, 0.7f);
+            const int lineY = (lane.area.getBottom() + layout.lanes[(size_t) (index + 1)].area.getY()) / 2;
+            look.drawHairline (g, { (float) layout.stackBay.content.getX(), (float) lineY,
+                                    (float) layout.stackBay.content.getWidth(), 1.0f });
         }
+    }
+
+    look.drawBay (g, layout.stripBay.area.toFloat());
+    look.drawText (g, "VOICE " + dot() + " UNISON " + dot() + " MIX",
+                   layout.stripBay.header.toFloat(), body, ink);
+    paintComboCaption (g, layout.voiceMode, "VOICE");
+
+    look.drawBay (g, layout.envelopeBay.area.toFloat());
+    look.drawText (g, "AMP " + dot() + " FILTER ENVELOPE",
+                   layout.envelopeBay.header.toFloat(), body, ink);
+
+    look.drawBay (g, layout.filterBay.area.toFloat());
+    look.drawText (g, "FILTER " + dot() + " OUTPUT", layout.filterBay.header.toFloat(), body, ink);
+    paintComboCaption (g, layout.filterMode, "FILTER");
+    paintComboCaption (g, layout.driveCurve, "CURVE");
+
+    look.drawBay (g, layout.modBay.area.toFloat());
+    look.drawText (g, "MODULATION", layout.modBay.header.toFloat(), body, ink);
+    paintComboCaption (g, layout.lfoShape, "SHAPE");
+    look.drawText (g, "MATRIX", layout.modMatrix.toFloat(), micro, inkMuted);
+
+    look.drawBay (g, layout.fxBay.area.toFloat());
+    look.drawText (g, "GLOBAL FX " + dot() + " DELAY " + dot() + " CHORUS " + dot() + " REVERB",
+                   layout.fxBay.header.toFloat(), body, ink);
 }
+
 void EonMiniEEFEditor::paint (juce::Graphics& g)
 {
-    const auto w = getWidth();
-    const auto h = getHeight();
-    g.drawImage (woodCache, getLocalBounds().toFloat());
-
-    const EditorLayout layout (w, h);
-    const auto engrave = [&g] (const juce::String& text, Area area, float height, float alpha,
-                               juce::Justification justification = juce::Justification::centredLeft)
-    {
-        g.setColour (ink.withAlpha (alpha));
-        g.setFont (Look::panelFont (height, true, 0.93f));
-        g.drawText (text, area, justification);
-    };
-
-    // Header: no card, only a screened rule under the name plate.
-    g.setColour (ink.withAlpha (0.22f));
-    g.fillRect (contentMargin, contentTop - 8, w - 2 * contentMargin, 1);
-    g.setColour (ink);
-    g.setFont (Look::panelFont (Look::titleText, true, 0.98f, 0.085f));
-    g.drawText ("EEF-JP8000", contentMargin, 16, 200, 28, juce::Justification::centredLeft);
-    g.setColour (ink.withAlpha (0.70f));
-    g.setFont (Look::signatureFont (Look::valueText));
-    g.drawText ("aoi yume", contentMargin, 48, 200, 24, juce::Justification::centredLeft);
-    const auto caption = [&engrave] (const juce::String& text, Area control)
-    {
-        engrave (text, control.withY (12).withHeight (14), Look::smallText, 0.80f);
-    };
-    caption ("QUALITY", layout.quality);
-    caption ("PATCH", layout.patch);
-    caption ("ACTIONS", layout.actions);
-    caption ("OUTPUT", layout.meter.withTrimmedLeft (24));
-
-    drawReadout (g);
-
-    for (size_t channel = 0; channel < meters.size(); ++channel)
-    {
-        const auto& meter = meters[channel];
-        auto row = Area (layout.meter.getX(), meterRowY[channel], layout.meter.getWidth(), 8);
-        engrave (channel == 0 ? "L" : "R", row.removeFromLeft (24).expanded (0, 2), Look::smallText, 0.80f);
-        const int pitch = row.getWidth() / PeakMeter::segments;
-        for (int segment = 0; segment < PeakMeter::segments; ++segment)
-        {
-            const bool lit = segment < meter.litSegments() || segment == meter.heldSegment();
-            // Green for level, amber near the top, red on the last lamps.
-            const auto lamp = segment >= 10 ? juce::Colour (0xffd0553f)
-                            : segment >= 8 ? EonPalette::accent : juce::Colour (0xff8aa46b);
-            g.setColour (lit ? lamp : lamp.withAlpha (0.16f));
-            g.fillRoundedRectangle (row.removeFromLeft (pitch).withTrimmedRight (2).toFloat(), 2.0f);
-        }
-    }
-
-    // One section = one etched area: a hairline outline and a screened title.
-    const auto etch = [&g] (Area area, bool raised)
-    {
-        g.setColour (raised ? ink.withAlpha (0.055f) : juce::Colours::black.withAlpha (0.20f));
-        g.fillRoundedRectangle (area.toFloat(), 4.0f);
-        g.setColour (ink.withAlpha (raised ? 0.34f : 0.14f));
-        g.drawRoundedRectangle (area.toFloat().reduced (0.5f), 4.0f, 1.0f);
-    };
-    const auto rule = [&g] (Area area)
-    {
-        g.setColour (ink.withAlpha (0.16f));
-        g.fillRect (area.getX() + inset, area.getY() + 36, area.getWidth() - 2 * inset, 1);
-    };
-    const auto section = [&] (Area area, const juce::String& title)
-    {
-        etch (area, false);
-        engrave (title.replace ("|", juce::String::charToString (0x00b7)),
-                 area.reduced (inset, 0).withHeight (36), Look::bodyText, 0.88f);
-        rule (area);
-    };
-    // A lamp shows which oscillators are in the mix.
-    const auto lamp = [&] (juce::Point<int> centre, size_t oscillator)
-    {
-        const auto bounds = juce::Rectangle<float> (8.0f, 8.0f).withCentre (centre.toFloat());
-        g.setColour (oscillatorSounding[oscillator] ? EonPalette::accent : EonPalette::well);
-        g.fillEllipse (bounds);
-        g.setColour (ink.withAlpha (0.35f));
-        g.drawEllipse (bounds, 1.0f);
-    };
-
-    etch (layout.hero, true);
-    rule (layout.hero);
-    engrave ("OSCILLATOR 1", layout.hero.reduced (inset + 16, 0).withHeight (36), Look::valueText, 1.0f);
-    lamp ({ layout.hero.getX() + inset + 4, layout.hero.getY() + 18 }, 0);
-    for (size_t layer = 0; layer < layout.layers.size(); ++layer)
-    {
-        const auto area = layout.layers[layer];
-        const int titleY = area.getCentreY() - 32;
-        etch (area, false);
-        engrave ("OSC " + juce::String (layer + 2),
-                 { area.getX() + inset + 16, titleY, 96, 24 }, Look::bodyText,
-                 oscillatorSounding[layer + 1] ? 0.88f : 0.62f);
-        lamp ({ area.getX() + inset + 4, titleY + 12 }, layer + 1);
-    }
-    section (layout.strip, "VOICE  |  UNISON  |  MIX");
-    section (layout.envelope, "AMP ENVELOPE  |  FILTER ENVELOPE");
-    section (layout.filter, "FILTER  |  OUTPUT");
-    section (layout.modulation, "MODULATION");
-    section (layout.fx, "GLOBAL FX  |  DELAY  |  CHORUS  |  REVERB");
-    engrave ("OSC 1-4  >  FILTER  >  AMP  >  FX  >  DRIVE  >  OUT",
-             layout.fx.reduced (inset, 0).withHeight (36), Look::smallText, 0.62f,
-             juce::Justification::centredRight);
-}
-
-void EonMiniEEFEditor::drawReadout (juce::Graphics& g) const
-{
-    auto area = EditorLayout (getWidth(), getHeight()).readout;
-    g.setColour (EonPalette::well);
-    g.fillRoundedRectangle (area.toFloat(), 4.0f);
-    g.setColour (ink.withAlpha (0.28f));
-    g.drawRoundedRectangle (area.toFloat().reduced (0.5f), 4.0f, 1.0f);
-    area = area.reduced (8, 4);
-    g.setColour (ink.withAlpha (0.80f));
-    g.setFont (Look::panelFont (Look::smallText, true, 0.93f));
-    g.drawText (readoutTitle, area.removeFromTop (14), juce::Justification::centredLeft);
-    g.setColour (EonPalette::accentHot);
-    g.setFont (Look::panelFont (Look::valueText, true, 0.98f, 0.035f));
-    g.drawText (readoutValue, area, juce::Justification::centredLeft);
+    const auto layout = eon::layout::makeEditorLayout (getLocalBounds());
+    eonLookAndFeel.drawChassis (g, getLocalBounds().toFloat());
+    paintHeader (g, layout);
+    paintBays (g, layout);
 }
 
 void EonMiniEEFEditor::mouseEnter (const juce::MouseEvent& event)
@@ -557,81 +576,70 @@ void EonMiniEEFEditor::mouseEnter (const juce::MouseEvent& event)
     }
 }
 
+void EonMiniEEFEditor::mouseDown (const juce::MouseEvent& event)
+{
+    if (event.eventComponent != this)
+        return;
+    const auto layout = eon::layout::makeEditorLayout (getLocalBounds());
+    if (! layout.meter.contains (event.getPosition()))
+        return;
+    const bool leftCleared = meters[0].clearClip();
+    const bool rightCleared = meters[1].clearClip();
+    if (leftCleared || rightCleared)
+        repaint (layout.meter);
+}
+
 void EonMiniEEFEditor::resized()
 {
     // Below the minimum the fixed rows overlap by construction, and a resize
     // limit is only a request to the host, so grow back to the minimum.
-    if (getHeight() < minimumEditorHeight || getWidth() < minimumEditorWidth)
+    if (getHeight() < eon::layout::minimumHeight || getWidth() < eon::layout::minimumWidth)
     {
-        setSize (juce::jmax (minimumEditorWidth, getWidth()),
-                 juce::jmax (minimumEditorHeight, getHeight()));
+        setSize (juce::jmax (eon::layout::minimumWidth, getWidth()),
+                 juce::jmax (eon::layout::minimumHeight, getHeight()));
         return;
     }
 
-    rebuildWoodCache();
-    const EditorLayout layout (getWidth(), getHeight());
-    oversamplingMode.setBounds (layout.quality);
-    presetMenu.setBounds (layout.patch);
-    auto actions = layout.actions;
-    for (auto* button : { &initButton, &saveButton, &loadButton })
+    const auto layout = eon::layout::makeEditorLayout (getLocalBounds());
+    oversamplingMode.setBounds (layout.qualityCombo);
+    presetMenu.setBounds (layout.patchCombo);
+    initButton.setBounds (layout.actionButtons[0]);
+    saveButton.setBounds (layout.actionButtons[1]);
+    loadButton.setBounds (layout.actionButtons[2]);
+
+    osc1Wave.setBounds (layout.osc1Wave);
+    auto heroRowOne = layout.osc1RowTop;
+    heroRowOne.setX (layout.osc1Wave.getRight() + (int) eon::style::space3);
+    heroRowOne.setRight (layout.osc1RowTop.getRight());
+    layOutRow (heroRowOne, { &oscLevel[0], &oscCoarse[0], &oscFine[0] });
+    layOutRow (layout.osc1RowBottom, { &oscPhase[0], &oscPan[0], &oscPulseWidth[0] });
+
+    std::array<juce::ComboBox*, 3> laneWaves { &osc2Wave, &osc3Wave, &osc4Wave };
+    for (size_t lane = 0; lane < layout.lanes.size(); ++lane)
     {
-        button->setBounds (actions.removeFromLeft (56));
-        actions.removeFromLeft (8);
+        laneWaves[lane]->setBounds (layout.lanes[lane].wave);
+        const auto oscillator = lane + 1;
+        layOutRow (layout.lanes[lane].dialRow,
+                   { &oscLevel[oscillator], &oscCoarse[oscillator], &oscFine[oscillator],
+                     &oscPhase[oscillator], &oscPan[oscillator], &oscPulseWidth[oscillator] });
     }
 
-    osc1Wave.setBounds (titleRowSlot (layout.hero, 128));
-    auto hero = contentOf (layout.hero);
-    const int heroRows = Look::dialRowHeight (Look::hero) + Look::dialRowHeight (Look::primary);
-    const int heroGap = (hero.getHeight() - heroRows) / 3;
-    hero.removeFromTop (heroGap);
-    layOutRow (takeRow (hero, Look::hero), { &oscLevel[0], &oscCoarse[0], &oscFine[0] });
-    hero.removeFromTop (heroGap);
-    layOutRow (takeRow (hero, Look::primary), { &oscPhase[0], &oscPan[0], &oscPulseWidth[0] });
+    voiceMode.setBounds (layout.voiceMode);
+    layOutRow (layout.stripRow, { &unisonVoices, &unisonDetune, &unisonSpread, &unisonPhase, &unisonDrift,
+                                  &voiceVariance, &noiseMix, &subOscLevel, &oscSync, &amDepth });
 
-    std::array<juce::ComboBox*, 3> layerWaves { &osc2Wave, &osc3Wave, &osc4Wave };
-    for (size_t layer = 0; layer < layout.layers.size(); ++layer)
-    {
-        auto area = layout.layers[layer].reduced (inset, 0);
-        layerWaves[layer]->setBounds (area.removeFromLeft (112).withY (area.getCentreY()).withHeight (controlHeight));
-        area.removeFromLeft (8);
-        const auto osc = layer + 1;
-        layOutRow (area.withSizeKeepingCentre (area.getWidth(), Look::dialRowHeight (Look::compact)),
-                   { &oscLevel[osc], &oscCoarse[osc], &oscFine[osc],
-                     &oscPhase[osc], &oscPan[osc], &oscPulseWidth[osc] });
-    }
+    layOutRow (layout.envelopeRows[0], { &attack, &decay, &sustain, &release, &envCurve });
+    layOutRow (layout.envelopeRows[1], { &filterAttack, &filterDecay, &filterSustain, &filterRelease, &filterEnvAmount });
 
-    auto strip = contentOf (layout.strip);
-    auto stripRow = takeRow (strip, Look::standard);
-    voiceMode.setBounds (selectorBeside (stripRow, 112));
-    layOutRow (stripRow, { &unisonVoices, &unisonDetune, &unisonSpread, &unisonPhase, &unisonDrift,
-                           &voiceVariance, &noiseMix, &subOscLevel, &oscSync, &amDepth });
+    filterMode.setBounds (layout.filterMode);
+    layOutRow (layout.filterRows[0], { &cutoff, &resonance, &filterDrive });
+    driveCurveMode.setBounds (layout.driveCurve);
+    layOutRow (layout.filterRows[1], { &drive, &ampSaturation, &gain });
 
-    // The three lower sections share the same two dial rows.
-    const auto twoRows = [] (Area section)
-    {
-        auto area = contentOf (section);
-        const int rowHeight = Look::dialRowHeight (Look::standard);
-        const int gap = (area.getHeight() - 2 * rowHeight) / 3;
-        area.removeFromTop (gap);
-        const auto first = area.removeFromTop (rowHeight);
-        area.removeFromTop (gap);
-        return std::array<Area, 2> { first, area.removeFromTop (rowHeight) };
-    };
-    const auto envelope = twoRows (layout.envelope);
-    layOutRow (envelope[0], { &attack, &decay, &sustain, &release, &envCurve });
-    layOutRow (envelope[1], { &filterAttack, &filterDecay, &filterSustain, &filterRelease, &filterEnvAmount });
-    auto filter = twoRows (layout.filter);
-    filterMode.setBounds (selectorBeside (filter[0], 88));
-    layOutRow (filter[0], { &cutoff, &resonance, &filterDrive });
-    driveCurveMode.setBounds (selectorBeside (filter[1], 88));
-    layOutRow (filter[1], { &drive, &ampSaturation, &gain });
-    lfoShapeMode.setBounds (titleRowSlot (layout.modulation, 88));
-    const auto modulation = twoRows (layout.modulation);
-    layOutRow (modulation[0], { &lfoRate, &lfoDepth, &lfoPitch, &velocityAmount });
-    layOutRow (modulation[1], { &modAmount[0], &modAmount[1], &modAmount[2], &modAmount[3] });
+    lfoShapeMode.setBounds (layout.lfoShape);
+    layOutRow (layout.modRows[0], { &lfoRate, &lfoDepth, &lfoPitch, &velocityAmount });
+    layOutRow (layout.modRows[1], { &modAmount[0], &modAmount[1], &modAmount[2], &modAmount[3] });
 
-    const auto fx = contentOf (layout.fx);
-    layOutRow (fx.withSizeKeepingCentre (fx.getWidth(), Look::dialRowHeight (Look::standard)),
-               { &fxWet, &delayTime, &delayFeedback, &delayStereo, &chorusDepth, &chorusRate,
-                 &chorusMix, &reverbMix, &reverbModulation });
+    layOutRow (layout.fxRow, { &fxWet, &delayTime, &delayFeedback, &delayStereo, &chorusDepth, &chorusRate,
+                               &chorusMix, &reverbMix, &reverbModulation });
 }

@@ -34,13 +34,15 @@ Mini-EEF는 EON Audio가 JUCE로 개발한 폴리포닉 버추얼 아날로그(V
 | 섹션 | 컨트롤 |
 | --- | --- |
 | Oscillator 1 | Wave, Level, Coarse(±24 st), Fine(±100 ct), Phase, Pan, Pulse Width |
-| OSC 2, 3, 4 | 컴팩트 행으로 배치된 동일 컨트롤. 오실레이터 레벨이 0보다 크면 램프가 점등됩니다 |
+| OSC 2, 3, 4 | 컴팩트 행으로 배치된 동일 컨트롤. 오실레이터 레벨이 0보다 크면 SIGNAL SPINE의 OSC 1–4 핍이 점등됩니다 |
 | Voice, Unison, Mix | Poly/Mono, 유니즌 1~8레이어, Detune, Spread, Phase, Drift, Voice Variance, Noise, Sub, Sync, AM Depth |
 | Amp Envelope, Filter Envelope | 각 Attack, Decay, Sustain, Release, Amp Curve, 바이폴라 Filter Amount |
 | Filter, Output | LPF, HPF, BPF 또는 LPF24, Cutoff, Resonance, Filter Drive, Drive 커브 및 양, Amp Saturation, Output |
 | Modulation | LFO 파형, Rate, Cutoff/Pitch 깊이, Velocity, 매트릭스 Amount 4개 |
 | Global FX | Wet, Delay Time/Feedback/Width, Chorus Depth/Rate/Mix, Reverb Mix/Modulation |
-| Header | 실시간 값 리드아웃, 오버샘플링 품질(1x, 2x, 4x, 8x), 팩토리 패치, INIT, SAVE, LOAD, 피크 홀드 출력 미터 |
+| Header | 실시간 값 리드아웃, 오버샘플링 품질(1x, 2x, 4x, 8x), 팩토리 패치, INIT, SAVE, LOAD, 피크 홀드·클립 래치 출력 미터 |
+
+헤더 아래 SIGNAL SPINE은 `OSC 1–4 → FILTER → AMP → FX → DRIVE → OUT` 신호 경로와 오실레이터 레벨 > 0 상태를 보여줍니다. 출력 미터를 클릭하면 클립 래치가 해제됩니다.
 
 다이얼에 포인터를 올리면 상단 헤더에 값이 표시됩니다. 드래그하는 동안에는 다이얼 자체의 캡션에도 값이 표시됩니다. 다이얼을 더블 클릭하면 기본값으로 초기화됩니다.
 
@@ -112,7 +114,7 @@ Build/EonMiniEEF_UISnapshotAt 1320 860 panel.png
 
 ## 라이선스
 
-Mini-EEF는 GNU General Public License v3.0에 따라 배포되는 자유 소프트웨어입니다. 자세한 내용은 [`LICENSE`](LICENSE)를 참고하세요. JUCE 8은 이 저장소에 포함되어 있지 않으며 CMake가 내려받아 AGPLv3 옵션으로 사용합니다.
+Mini-EEF는 GNU General Public License v3.0에 따라 배포되는 자유 소프트웨어입니다. 자세한 내용은 [`LICENSE`](LICENSE)를 참고하세요. JUCE 8은 이 저장소에 포함되어 있지 않으며 CMake가 내려받아 AGPLv3 옵션으로 사용합니다. UI에는 IBM Plex Sans가 SIL OFL 1.1에 따라 포함되어 있으며, 라이선스 전문은 패키지와 `Assets/Fonts/OFL.txt`에 들어 있습니다.
 
 ## 알려진 제한 사항
 

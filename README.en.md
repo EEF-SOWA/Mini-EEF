@@ -39,13 +39,15 @@ other targets.
 | Section | Controls |
 | --- | --- |
 | Oscillator 1 | Wave, level, coarse (±24 st), fine (±100 ct), phase, pan, pulse width |
-| OSC 2, 3, 4 | The same controls in compact rows. The lamp is lit while the oscillator level is above zero |
+| OSC 2, 3, 4 | The same controls in compact rows. The SIGNAL SPINE OSC 1–4 pips are lit while the oscillator level is above zero |
 | Voice, unison, mix | Poly or mono, 1 to 8 unison layers, detune, spread, phase, drift, voice variance, noise, sub, sync, AM depth |
 | Amp envelope, filter envelope | Attack, decay, sustain, release for each, amp curve, bipolar filter amount |
 | Filter, output | LPF, HPF, BPF or LPF24, cutoff, resonance, filter drive, drive curve and amount, amp saturation, output |
 | Modulation | LFO shape, rate, cutoff and pitch depth, velocity, four matrix amounts |
 | Global FX | Wet, delay time, feedback and width, chorus depth, rate and mix, reverb mix and modulation |
-| Header | Live value readout, oversampling quality (1x, 2x, 4x, 8x), factory patch, INIT, SAVE, LOAD, output meter with peak hold |
+| Header | Live value readout, oversampling quality (1x, 2x, 4x, 8x), factory patch, INIT, SAVE, LOAD, output meter with peak hold and clip latch (click the meter to clear the latch) |
+
+The SIGNAL SPINE under the header shows the path `OSC 1–4 → FILTER → AMP → FX → DRIVE → OUT` and the oscillator level > 0 state.
 
 Point at a dial to see its value in the header. While you drag, the dial's own
 caption also shows the value. Double-click a dial to reset it.
@@ -125,7 +127,9 @@ These gates do not cover DAW sessions or listening tests.
 
 Mini-EEF is free software under the GNU General Public License v3.0. See
 [`LICENSE`](LICENSE). JUCE 8 is not included in this repository. CMake
-downloads it, and this project uses it under its AGPLv3 option.
+downloads it, and this project uses it under its AGPLv3 option. The UI bundles
+IBM Plex Sans under SIL OFL 1.1; the license text is included in the package
+and in `Assets/Fonts/OFL.txt`.
 
 ## Known limitations
 

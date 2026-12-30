@@ -1,91 +1,90 @@
-# EEF-JP8000 editor redesign review — Stage 2
+# EEF-JP8000 editor review — 2026-12-30 neo-retro console
 
-- Date: 2026-12-29
-- Style tile sign-off: **approved by Lead** in `docs/ui/STYLE-TILE-REVIEW.md` (both 1200×600 and 1800×900 inspected; no palette/frame rebuild in Stage 2).
-- Before renders (pre-redesign): `docs/ui/before/before-{1200x800,1200x800@1.5x,1320x860,1320x860@1.5x,1600x1000}.png`.
-- After renders (approved and promoted to baseline): `docs/ui/baseline/baseline-{1200x800,1200x800@1.5x,1320x860,1320x860@1.5x,1600x1000}.png`.
-- Diff renders: `docs/ui/diff/{1200x800,1200x800@1.5x,1320x860,1320x860@1.5x,1600x1000}-diff.png`.
-- Finalized 2026-12-29: the pre-redesign `baseline/` folder moved to `before/`, the approved `after/` folder was promoted to `baseline/`, and `docs/mini-eef-ui.png` now holds the new 1320×860 render.
+- Date: 2026-12-30
+- Direction: deep petrol-slate neo-retro technical console. The 2026-12-29 daylight-console renders are archived at `docs/ui/archive/2026-12-29-daylight-console/` (baseline, diff, style tiles, and a copy of the prior [REVIEW](archive/2026-12-29-daylight-console/REVIEW.md)); that history is not overwritten.
+- Active renders: `docs/ui/baseline/baseline-{1180x784,1180x784@1.5x,1280x840,1280x840@1.5x,1600x1000}.png`; `docs/ui/style-tile-1200x600.png`, `docs/ui/style-tile-1200x600@1.5x.png`; `docs/ui/supersaw-1280x840.png`, `docs/ui/osc2-1280x840.png`; README hero `docs/mini-eef-ui.png` (copy of `baseline-1280x840.png`).
+- Pre-redesign renders remain in `docs/ui/before/` (untouched).
 
-## Rubric scores (scored from the actual PNGs)
+## Comparison with the archived daylight console (2026-12-29)
 
-### Before — `docs/ui/before/before-1320x860.png`
+| Aspect | Archived 2026-12-29 daylight console | 2026-12-30 neo-retro console |
+| --- | --- | --- |
+| Material | Light aluminium chassis, dark recessed bays | Deep petrol-slate chassis, recessed bays and wells |
+| Accent | Single signal orange `#FF6B3D` | Cyan `#3CC8D4` primary (hover/focus/readout/live wave) + amber `#E89B3C` secondary (drag/automation, FLT path, route arrows, warnings) |
+| Oscillators | OSC 1 hero bay + OSC 2–4 bays | OSC 1–4 tabs with one shared wave preview well and per-OSC 6 dials; `VOICE · UNISON · MIX` strip below |
+| Filter | Filter bay with cutoff knobs | Hero Filter Cutoff (76 px) + live TPT SVF transfer curve with pointer drag (cutoff x, resonance y) |
+| Envelope | AMP / FILTER envelope bay | Dual AMP (cyan) / FLT (amber) envelope curve over the 10 envelope dials |
+| Modulation | LFO + matrix amount | Exposed LFO Sync / Division, 4 matrix slots each with source → destination → amount |
+| Exposed controls | 80 APVTS controls | 87/87 APVTS controls (key tracking, LFO sync/division, 4× source/destination added) |
+| Layout | 4 rows, 1200×800 min | 6 modular sections, 1180×784 min, 1280×840 default, 1600×1000 max, 8 px outer margins |
+| Captions/context | Fixed 64 px header, 24 px spine, 112 px rows | Fixed 60 px header, 24 px SIGNAL SPINE, rows 328/244 (extra 55/45), FX 96, bottom margin 8 |
 
-| Item | Score | Reason | Next fix |
-|---|---:|---|---|
-| Hierarchy | 3 | OSC 1 is identifiable by its larger bay and knobs, but seven etched sections carry similar border/heading weight and the header readout, buttons and meter compete. | One hero bay, unequal bays/strips, one continuous spine. |
-| Legibility | 3 | Captions are small at 100% and secondary text is faded; values appear only in the header or while dragging. | 11.5/10.5 SemiBold captions with no shrink, bundled font, persistent readout. |
-| Consistency | 3 | Walnut, cream knobs, dark plate and flat etched boxes mix material stories; spacing and states vary outside a token scale. | Single token file and one material/light grammar. |
-| Material/detail | 3 | Knobs are detailed, but walnut cheeks, cream plastic, anodised plate and flat bordered cards do not share one lighting rule. | Light aluminium chassis + dark recessed bays + dark machined knobs. |
-| State feedback | 3 | Hover/drag accents, sounding lamps and peak hold exist; focus, disabled, automation, preset feedback and clip latch do not. | Explicit state model, automation/preset pulses and clip latch. |
-| Identity | 3 | Good vintage-analogue imitation; the script signature is weak and not structural. | SIGNAL SPINE, typographic AOI YUME stamp and hero-bay hierarchy. |
-| **Total** | **18/30 (3.0)** | | |
-
-### After — `docs/ui/baseline/baseline-1320x860.png` (cross-checked at 1200×800, 1600×1000 and both 1.5× renders)
+## Rubric scores (scored from the rendered PNGs)
 
 | Item | Score | Reason | Next fix |
 |---|---:|---|---|
-| Hierarchy | 5 | OSC 1 hero bay with 92 px hero and 64 px primary knobs dominates immediately; standard 52 px and compact 40 px grades recede cleanly; Row C's unequal bays and the full-width strip/FX bays remove card competition. | None required. |
-| Legibility | 4 | All labels and values are readable at 1200×800 and at 1.5×; captions use 11.5/10.5 px SemiBold with no fit-shrink and bundled IBM Plex Sans; readout is persistent. Compact 10.5 px captions and inkMuted micro captions sit close to the legibility floor at the 1200 px minimum. | Optional future polish: raise inkMuted micro labels to inkSecondary if a non-frozen frame revision ever occurs; no gate failure. |
-| Consistency | 5 | Spacing, radii, five type steps, dial grades, state colours and shadows all come from `PanelStyle`/`EonLookAndFeel`; all knob grades share skirt/cap/ticks/light; header and bays stay aligned at all tested sizes. | None required. |
-| Material/detail | 5 | Light aluminium chassis, dark recessed bays/wells, dark machined knobs and keys share one TL→BR light grammar; no wood, brushed plate, script, screws or card grid. | None required. |
-| State feedback | 5 | Default/hover/active/focus/disabled styles; 2 px accent automation underline + accent arc for 3 ticks; single-change vs multi-change preset handling; patch/readout 1 px accent pulse; 12-segment meter with 2 px accent peak-hold bar and red clip latch; bypass is N/A (host-owned). | None required; host/DAW interaction remains separate evidence. |
-| Identity | 4 | SIGNAL SPINE with six signal stations and live OSC 1–4 pips, typographic AOI YUME stamp and the OSC 1 hero bay form a distinctive structural signature; the daylight hardware-console idiom is still familiar. | None required; keep the approved palette/frame frozen. |
+| Hierarchy | 5 | Hero CUTOFF (76 px, row 94) is the visual anchor; standard (50 px) and utility (40 px) grades recede (1/43/24 distribution across 68 dials); six bounded bays and the live curve give a clear reading order from OSC to FX. | None required. |
+| Legibility | 4 | All labels and values render without clipping at 1180×784 and 1.5×; bundled IBM Plex Sans with 10.5 / 11.5 / 13 / 20 / 24 steps and no fit-shrink; compact utility captions are 10.5 SemiBold. Muted micro captions sit near the floor at the 1180 px minimum. | Optional future polish: raise `inkMuted` micro captions to `inkSecondary` if the frame ever reopens. |
+| Consistency | 5 | Palette, spacing, radii, five type steps, three dial grades and state colours come from `PanelStyle.h`; every dial shares skirt/cap/scale/rim grammar; all tested sizes align to the same tokens (8 px bottom margin asserted at four sizes). | None required. |
+| Material/detail | 5 | Petrol-slate chassis and bays, recessed wells, knurled skirts, rim lights and keys share one top-left light grammar; the filter and envelope displays are pure two-tone painters (cyan/amber) consistent with the palette. | None required. |
+| State feedback | 5 | Default/hover/active/focus/automation/disabled states; inset focus ring; 2 px automation underline + arc for 3 ticks; preset pulse overlay; meter peak hold + clip-red latch; `inactiveRoute` muting on LFO rate and mod amounts; hidden-OSC automation dot on tabs; filter curve drag with host gesture pair (right/middle release ignored). | Host/DAW interaction remains separate evidence. |
+| Identity | 4 | EON AUDIO typographic mark, SIGNAL SPINE with six signal stations and 4 OSC pips, waveform preview well, live TPT SVF curve and dual envelope display make the neo-retro technical-console idiom recognisable. | None required. |
 | **Total** | **28/30 (4.67)** | | |
 
 ## Gate results
 
 | Gate | Result |
 |---|---|
-| `cmake --build Build --parallel 4` | Exit 0 |
-| `ctest --test-dir Build --output-on-failure` | Exit 0 — 6/6 tests passed |
-| `python3 scripts/run_dsp_sanity.py` | Exit 0 — PASS (44.1/48/96/192 kHz; finite, bounded, DC checks) |
-| `Build/EonMiniEEF_EditorContract` | Exit 0 — PASS editor contract at 1200×800, 1320×860, 1600×1000, 1435×923; 80 controls; 3/3/43/18 grade distribution; caption/value fit with 4 px margin; focusable controls with ASCII tooltips and explicit focus orders; clamp 800×600 → 1200×800; dynamic readout diffs; clip latch/clear/advance; single-slider automation pulse vs multi-slider preset pulse; focus-ring clipping regression for key, field and dial; focused preset-pulse border; held clip-zone segment; gesture-completed/keyboard-gesture/INIT/drag-plus-automation pulse regressions |
-| Style tile re-render check | Exit 0 — tile PNGs were re-rendered after the inset focus-ring fix; 1× SHA-256 `e3221be8…`, 1.5× `b4505163…` (Stage 1 hashes were `8e42bfb8…` / `0614e6a5…`). Accent-like coverage **0.65%** at 1× / **0.66%** at 1.5× per `STYLE-TILE-REVIEW.md`; Lead sign-off remains valid. |
+| `cmake --build Build --parallel 4` | Exit 0; no compiler warnings in UI/tools sources (pre-existing `Source/PluginProcessor.cpp` warnings only) |
+| `ctest --test-dir Build --output-on-failure` | Exit 0 — 6/6 passed |
+| `Build/EonMiniEEF_EditorContract` | Exit 0 — `PASS editor contract`: 95 controls (74 visible per OSC tab), 1/43/24 dial grades, no clipping/overlap, caption/value fit with 4 px margin, focus/tooltip/ASCII/focus-order checks, clamp 800×600 → 1180×784, FX bay bottom == height − 8 at 1180×784 / 1280×840 / 1435×923 / 1600×1000, curve drag clamp and balanced gestures, right release during active left drag keeps the gesture open and left release closes it, teardown silence, LFO/matrix dynamic state, hidden-tab automation dot, negative/NaN gamma clamp |
+| Style tile renders | Exit 0 with zero diagnostics: `style-tile-1200x600.png` (1200×600) and `style-tile-1200x600@1.5x.png` (1800×900) |
+| Snapshot renders | Exit 0 with zero diagnostics: `baseline-1180x784.png`, `baseline-1180x784@1.5x.png`, `baseline-1280x840.png`, `baseline-1280x840@1.5x.png`, `baseline-1600x1000.png`, `supersaw-1280x840.png` (`--preset=1`), `osc2-1280x840.png` (`--osc=2`) |
 
 ### Golden comparison (`tools/ui-golden.sh`, `--max-delta=3 --max-percent=0`)
 
-Pre-promotion comparison of the old baseline (`before/`) against the approved after renders: exit 1 is expected for an intentional wholesale redesign; no pass was faked. After promotion, re-rendering the final code and comparing it with the new `baseline/` returned exit 0 for all five pairs (0 differing pixels), recorded below the table.
+Fresh renders re-rendered into `/tmp/eef-v2-golden-check/` and compared against `docs/ui/baseline/`:
 
 | Pair | Exit | Differing pixels | Worst delta |
 |---|---:|---|---:|
-| `1200x800` | **1** | 959,963 / 960,000 (99.996%) | 233 |
-| `1200x800@1.5x` | **1** | 2,159,799 / 2,160,000 (99.991%) | 234 |
-| `1320x860` | **1** | 1,135,163 / 1,135,200 (99.997%) | 232 |
-| `1320x860@1.5x` | **1** | 2,553,997 / 2,554,200 (99.992%) | 233 |
-| `1600x1000` | **1** | 1,599,965 / 1,600,000 (99.998%) | 229 |
+| `baseline-1180x784.png` | **0** | 0 / 925,120 (0.000%) | 0 |
+| `baseline-1180x784@1.5x.png` | **0** | 0 / 2,081,520 (0.000%) | 0 |
+| `baseline-1280x840.png` | **0** | 0 / 1,075,200 (0.000%) | 0 |
+| `baseline-1280x840@1.5x.png` | **0** | 0 / 2,419,200 (0.000%) | 0 |
+| `baseline-1600x1000.png` | **0** | 0 / 1,600,000 (0.000%) | 0 |
 
-Post-promotion regression check (`tools/ui-golden.sh docs/ui/baseline/... <fresh render> ...`): `1200x800`, `1200x800@1.5x`, `1320x860`, `1320x860@1.5x`, `1600x1000` all **exit 0**, `differing=0`, `worst_delta=0`.
+### HSV accent coverage
 
-### Accent discipline at rest
+Measured on the final PNGs with an HSV mask: cyan hue 165–205° or amber hue 20–45°, saturation ≥ 0.35, value ≥ 0.35.
 
-Measured with the same hue/saturation mask as the style tile (hue 4–32°, saturation ≥ 0.35, value ≥ 0.45):
+| Render | Cyan px | Amber px | Accent px / Total px | Coverage |
+|---|---:|---:|---:|---:|
+| `docs/ui/style-tile-1200x600.png` | 18,140 | 1,532 | 19,672 / 720,000 | **2.73%** |
+| `docs/ui/style-tile-1200x600@1.5x.png` | 37,728 | 3,450 | 41,178 / 1,620,000 | **2.54%** |
+| `docs/ui/baseline/baseline-1180x784.png` | 32,720 | 3 | 32,723 / 925,120 | **3.54%** |
+| `docs/ui/baseline/baseline-1280x840.png` | 34,759 | 5 | 34,764 / 1,075,200 | **3.23%** |
+| `docs/ui/baseline/baseline-1600x1000.png` | 40,134 | 7 | 40,141 / 1,600,000 | **2.51%** |
+| `docs/ui/supersaw-1280x840.png` | 35,203 | 90 | 35,293 / 1,075,200 | **3.28%** |
 
-| Render | Accent-like pixels | Coverage |
-|---|---:|---:|
-| `baseline-1200x800.png` | 236 / 960,000 | **0.02%** |
-| `baseline-1320x860.png` | 236 / 1,135,200 | **0.02%** |
-| `baseline-1600x1000.png` | 232 / 1,600,000 | **0.01%** |
+Every render is below the 4% target and 10% hard gate. Cyan carries the live waveform, hover/focus dial arcs, readout value, focus rings and sounding pips; amber is reserved for the FLT envelope trace, active routing arrows, drag/automation dial arcs, hidden-OSC automation dots, warn meter segments and the destructive INIT key border (clip) with warm hover/press text.
 
-At rest, accent appears only on live oscillator pips and the readout value (`accentHot`); bay borders, rest dial arcs, rest ticks and structure carry no accent. All tested renders are well below the 4% target and 10% hard gate.
+## R2 polish applied before archiving/promoting (2026-12-30)
 
-## Lead sign-off
-
-- Reviewer: Lead (DSH orchestrator)
-- Date: 2026-12-29
-- Decision: **pass** — approved for finalization and commit.
-- Notes: Inspected the rendered 1200×800, 1320×860 and 1600×1000 panels plus the 1320×860@1.5× render. OSC 1 hero hierarchy, light chassis/dark bay/knob material system, 80-control fit with no clipping or overlap, readable bundled-font captions, single orange state accent, SIGNAL SPINE identity and meter/readout placement all meet the approved style tile and rubric. `before/` kept, `after/` promoted to `baseline/`, and `docs/mini-eef-ui.png` replaced.
+1. `tools/UiStyleTile.cpp` — removed the duplicate `placeText` wave tag; `WaveformPreview::drawWaveform` already draws `SAW`/`SQR`/`ANLG`. Diagnostics keep the tag's inset rect only.
+2. `Source/PluginEditor.cpp::resized()` — outer 8 px bottom margin reserved before the FX bay, keeping both the outer margin and the 8 px row gap (`60+24+8+328+8+244+8+96+8 = 784`); asserted at 1180×784, 1280×840, 1435×923 and 1600×1000.
+3. `Source/UI/Sections/OscillatorSection.cpp` — hairline moved above `VOICE · UNISON · MIX`, hitting the sub-header before the divider and allocating full `label.lineHeight` (15 px).
+4. `Source/UI/Sections/FilterSection.{h,cpp}` — deleted dead `endCurveDrag()`; `visibilityChanged()` uses `cancelCurveDrag (true)`; `mouseUp` accepts only a pure left release (right/middle releases during an active left drag leave the gesture open). `notifyUi = false` is destructor-only.
+5. `tools/EditorContract.cpp` — caption-gap assertion fixed to `caption.getBottom () + labelGap <= control->getY ()`; right-button release test sends a right (popup) release during an active left drag (asserts open) then a left release (asserts closed); bottom-margin assertion added; gamma clamp checks added.
+6. `Source/UI/Displays/EnvelopeCurvePainter.h` — `gamma` clamped via `juce::jmax (0.0f, finiteOr (gamma, 1.0f))` in `shapedAttack`, `shapedDecay`, `shapedRelease`.
 
 ## Known limits / not verified in this stage
 
-- **JUCE resizable corner child**: retaining `setResizable(true, true)` makes JUCE 8 add a visible `ResizableCornerComponent` child. `EditorContract` therefore allows exactly one `TooltipWindow` plus that JUCE-owned corner, and rejects any other non-control child. This is the only deviation from the literal “only TooltipWindow” wording, required to preserve the specified `setResizable(true, true)` behaviour.
-- **Focus-ring clipping**: JUCE clips each Button/ComboBox child to its own bounds, so `drawKey()` and `drawField()` draw the 2 px accent focus ring with a 1 px `focusGap` inside the control; normal/hover/pressed/disabled borders remain outside it. Dial focus stays inside the slider bounds. `EditorContract::checkFocusRingClipping` paints focused key/field/dial into exact-size images and asserts accent pixels appear in the top focus band, so it fails if the ring is drawn only outside.
-- **Preset pulse while focused/hovered**: `drawField` draws a 2 px accent inset preset border (stronger than the 1 px hover border) independently of state, so the PATCH pulse stays visible and distinct from hover when the combo is focused or hovered while the inset focus ring remains. Contract covers the focused and hover-vs-hover+pulse painter paths.
-- **Preset-pulse suppression window**: a genuine single-parameter automation change that occurs inside the 3-tick (~100 ms) preset-pulse suppression window may not flash its per-dial automation pulse; its value and readout still update. This is the deliberate trade-off for preventing false per-dial pulses after INIT/preset resets.
-- **Processor peak semantics / clip latch**: the UI latches at the processor-reported peak ≥ 0.999. In oversampling modes the processor measures each block's peak before the oversampled output stage and each block overwrites peak; that existing measurement limitation is unchanged by this UI refactor. Peak hold on segment 11 stays clip-red without setting `clipLatched`; the 2 px accent hold bar applies to segments 0–10 only.
-- **Keyboard gestures / host key delivery**: `EDITOR_WANTS_KEYBOARD_FOCUS TRUE` sets `JucePlugin_EditorRequiresKeyboardFocus=1`; unmodified arrow keys on focused dials are bracketed with `beginChangeGesture`/`endChangeGesture` via JUCE's `ScopedDragNotification`. The contract calls the production `KeyListener`/parameter-listener path directly and does not exercise host key delivery or Tab traversal; live DAW key delivery and host gesture display remain unverified.
-- **OFL packaging**: macOS post-build copies `Assets/Fonts/OFL.txt` into VST3, AU and Standalone `Contents/Resources/OFL.txt`; verified byte-identical locally. The Windows release workflow copies it into the ZIP as `FONT-LICENSES/IBMPlexSans-OFL.txt`; the workflow itself was not executed on Windows here.
-- **Host interaction**: host load, pluginval/auval, REAPER/roadtest, popup menus, tooltip appearance and real keyboard Tab traversal were not exercised in a DAW window; gates here are build, CTest, DSP sanity, contract, snapshots and golden comparisons.
-- **Automation/preset timing**: pulses are timer-driven at 30 Hz for 3 timer ticks (~100 ms; spec describes ~110 ms as 3 ticks at 30 Hz). Completed gestures sync their sampled value at drag start/end, active drags are excluded from automatic-change classification, and explicit preset/INIT pulses sync and suppress per-dial automation. Contract verifies these; host-window visual focus/automation/preset states were not captured in the five rest-state after renders (the tile covers focus, and contract covers pulse properties plus clipped focus painting).
-- **Bypass**: N/A by spec; no bypass control or parameter was added.
-- **Finalization**: completed after Lead approval (`docs/mini-eef-ui.png` replaced; `after/` promoted to `baseline/`; `before/` retained; post-promotion golden exit 0 at all five pairs).
+- **Host / DAW interaction**: no pluginval/auval, host-window, popup-menu, tooltip or real keyboard Tab traversal capture was run; the gates are build, CTest, EditorContract, snapshot renders, golden and HSV measurements.
+- **Live gesture display**: the contract calls `FilterSection`/`EonMiniEEFEditor` mouse handlers with constructed JUCE events; host automation-lane gesture display and native event delivery remain unverified.
+- **Live focus peer test**: Executed macOS-only (`#if JUCE_MAC`) in `EditorContract`; skipped on non-macOS targets.
+- **JUCE resizable corner**: JUCE 8 `setResizable(true, true)` injects a `ResizableCornerComponent`; the contract permits one `TooltipWindow` plus that JUCE-owned corner only.
+- **Preset-pulse suppression window**: a genuine single-parameter automation change inside the 3-tick (~100 ms) preset-pulse suppression window may not flash its per-dial pulse; value and readout still update.
+- **Processor peak semantics**: clip latches on processor-reported peak ≥ 0.999; oversampling modes measure block peak before the oversampled output stage (existing processor limitation, unchanged).
+- **HSV mask**: coverage counts anti-aliased fringes under the specified cyan/amber hue mask; it is not a WCAG contrast measurement.
+- **Fonts/OFL**: bundled IBM Plex Sans assets unchanged; OFL packaging was verified in the prior stage and not re-run here.
+- **Listening / Windows / Linux**: no listening checks, nor Windows or Linux builds, were performed in this stage.

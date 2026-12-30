@@ -1,4 +1,5 @@
 #include "../Source/PluginEditor.h"
+#include "../Source/FactoryPresets.h"
 #include <cmath>
 #include <cstdlib>
 #include <string>
@@ -7,7 +8,7 @@
 // Renders the editor at a window size taken from the command line, so an
 // arbitrary supported size can be checked without adding a target per size.
 //
-//   EonMiniEEF_UISnapshotAt <width> <height> [output.png] [--scale=<f>]
+//   EonMiniEEF_UISnapshotAt <width> <height> [output.png] [--scale=<f>] [--preset=<idx>] [--osc=<1..4>]
 //
 // The editor refuses sizes below its resize limits, so a small argument is
 // reported rather than silently clamped: a clamped render would look like a
@@ -16,10 +17,12 @@ int main (int argc, char** argv)
 {
     const auto usage = []
     {
-        std::cerr << "usage: EonMiniEEF_UISnapshotAt <width> <height> [output.png] [--scale=<f>]\n";
+        std::cerr << "usage: EonMiniEEF_UISnapshotAt <width> <height> [output.png] [--scale=<f>] [--preset=<idx>] [--osc=<1..4>]\n";
         return 3;
     };
     float scale = 1.0f;
+    int presetIndex = -1;
+    int oscIndex = 0;
     std::vector<std::string> positional;
     for (int i = 1; i < argc; ++i)
     {
@@ -36,6 +39,31 @@ int main (int argc, char** argv)
             }
             scale = parsed;
         }
+        else if (arg.starts_with ("--preset="))
+        {
+            const std::string presetText = arg.substr (9);
+            char* end = nullptr;
+            const long parsed = presetText.empty () ? 0L : std::strtol (presetText.c_str (), &end, 10);
+            if (presetText.empty () || end == presetText.c_str () || *end != '\0' || parsed < 0
+                || parsed >= (long) FactoryPresets::names ().size ())
+            {
+                std::cerr << "invalid preset: " << presetText << "\n";
+                return usage ();
+            }
+            presetIndex = (int) parsed;
+        }
+        else if (arg.starts_with ("--osc="))
+        {
+            const std::string oscText = arg.substr (6);
+            char* end = nullptr;
+            const long parsed = oscText.empty () ? 0L : std::strtol (oscText.c_str (), &end, 10);
+            if (oscText.empty () || end == oscText.c_str () || *end != '\0' || parsed < 1 || parsed > 4)
+            {
+                std::cerr << "invalid osc: " << oscText << "\n";
+                return usage ();
+            }
+            oscIndex = (int) (parsed - 1);
+        }
         else if (arg.starts_with ("--"))
         {
             std::cerr << "unknown option: " << arg << "\n";
@@ -51,8 +79,8 @@ int main (int argc, char** argv)
 
     // The arguments are used as given: clamping them here would hide the very
     // mistake the tool exists to catch.
-    const int width  = positional.size() > 0 ? (int) std::atol (positional[0].c_str()) : 1200;
-    const int height = positional.size() > 1 ? (int) std::atol (positional[1].c_str()) : 800;
+    const int width  = positional.size() > 0 ? (int) std::atol (positional[0].c_str()) : eon::style::defaultWidth;
+    const int height = positional.size() > 1 ? (int) std::atol (positional[1].c_str()) : eon::style::defaultHeight;
     if (width < 1 || height < 1)
         return usage();
     const float scaledWidth = scale * (float) width;
@@ -77,6 +105,16 @@ int main (int argc, char** argv)
     EonMiniEEFProcessor processor;
     EonMiniEEFEditor editor (processor);
     editor.setSize (width, height);
+
+    if (presetIndex >= 0)
+    {
+        FactoryPresets::apply (processor, presetIndex);
+        editor.getHeaderBar ().getPresetMenu ().setSelectedItemIndex (presetIndex, juce::dontSendNotification);
+    }
+    if (oscIndex > 0)
+        editor.selectOscillatorTab (oscIndex);
+    for (int tick = 0; tick < 4; ++tick)
+        editor.timerCallback ();
 
     // setSize is clamped by the editor's resize limits, so compare against what
     // was asked for instead of assuming it took.

@@ -1,254 +1,482 @@
 #include "../Source/UI/EonLookAndFeel.h"
+#include "../Source/UI/Displays/EnvelopeCurvePainter.h"
+#include "../Source/UI/Displays/FilterCurvePainter.h"
+#include "../Source/UI/Displays/WaveformPreview.h"
 #include "../Source/UI/PanelStyle.h"
 
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <vector>
 
 namespace
 {
 using namespace eon::style;
 
-juce::String dot()      { return juce::String::charToString (0x00B7); }
-juce::String enDash()   { return juce::String::charToString (0x2013); }
-juce::String times()    { return juce::String::charToString (0x00D7); }
-juce::String degree()   { return juce::String::charToString (0x00B0); }
+juce::String dot()    { return juce::String::charToString (0x00B7); }
+juce::String degree() { return juce::String::charToString (0x00B0); }
 
 class StyleTileComponent final : public juce::Component
 {
 public:
+    // Rows/columns derive from the style tokens; the only literals here are the
+    // tile's own 12 px outer gutter (space3) and 4 px micro spacing.
     void paint (juce::Graphics& g) override
     {
+        texts.clear();
+        boxes.clear();
         const auto bounds = getLocalBounds().toFloat();
         look.drawChassis (g, bounds);
 
-        paintHeader (g);
-        paintMaterialBand (g);
-        paintDials (g);
-        paintKeysAndFields (g);
-        paintSpecimen (g);
-        paintReadoutAndMeter (g);
+        auto y = paintHeader (g);
+        y = paintMaterialBand (g, y);
+        const auto dialRow = paintDials (g, y);
+        paintControls (g, y);
+        y = paintDisplays (g, dialRow);
+        paintSpecimen (g, y);
+        paintReadoutAndMeter (g, y);
+    }
+
+    juce::String diagnostics() const
+    {
+        if (texts.empty())
+            return "tile was not painted\n";
+        juce::String report;
+        const auto bounds = getLocalBounds().toFloat();
+        for (const auto& text : texts)
+        {
+            const auto font = eon::style::font (text.token);
+            const auto glyphs = juce::GlyphArrangement::getStringBounds (font, text.text);
+            if (glyphs.getWidth() > text.area.getWidth() || glyphs.getHeight() > text.area.getHeight() + 0.5f)
+                report << "CLIPPED '" << text.text << "' (" << text.token.name << ") needs "
+                       << glyphs.getWidth() << "x" << glyphs.getHeight() << " got "
+                       << text.area.getWidth() << "x" << text.area.getHeight() << "\n";
+            if (! bounds.contains (text.area))
+                report << "OUTSIDE '" << text.text << "'\n";
+        }
+        for (size_t i = 0; i < texts.size(); ++i)
+            for (size_t j = i + 1; j < texts.size(); ++j)
+                if (texts[i].area.intersects (texts[j].area))
+                    report << "TEXT OVERLAP '" << texts[i].text << "' with '" << texts[j].text << "'\n";
+        const std::array<juce::String, 5> panels { "dial bay", "controls bay", "display bay", "type bay", "readout bay" };
+        std::vector<juce::Rectangle<float>> panelAreas;
+        for (const auto& placed : boxes)
+            if (panels[0] == placed.name || panels[1] == placed.name || panels[2] == placed.name
+                || panels[3] == placed.name || panels[4] == placed.name)
+                panelAreas.push_back (placed.area);
+        for (size_t i = 0; i < panelAreas.size(); ++i)
+            for (size_t j = i + 1; j < panelAreas.size(); ++j)
+                if (panelAreas[i].intersects (panelAreas[j]))
+                    report << "PANEL OVERLAP\n";
+        for (const auto& text : texts)
+        {
+            bool inside = false;
+            for (const auto& placed : boxes)
+                if (panelAreas.empty() || placed.area.contains (text.area))
+                    inside = inside || (placed.name == "dial bay" || placed.name == "controls bay"
+                                        || placed.name == "display bay" || placed.name == "type bay"
+                                        || placed.name == "readout bay" || placed.name == "header"
+                                        || placed.name == "material band");
+            if (! inside)
+                report << "TEXT OUTSIDE BAY '" << text.text << "'\n";
+        }
+        return report;
     }
 
 private:
-    EonLookAndFeel look;
+    struct PlacedText
+    {
+        juce::String text;
+        TypeToken token;
+        juce::Rectangle<float> area;
+    };
 
-    void drawLabel (juce::Graphics& g, const juce::String& text, juce::Rectangle<float> area,
+    struct PlacedBox
+    {
+        juce::String name;
+        juce::Rectangle<float> area;
+    };
+
+    EonLookAndFeel look;
+    mutable std::vector<PlacedText> texts;
+    mutable std::vector<PlacedBox> boxes;
+
+    void placeText (juce::Graphics& g, const juce::String& text, juce::Rectangle<float> area,
                     const TypeToken& token, juce::Colour colour,
                     juce::Justification justification = juce::Justification::centredLeft) const
     {
         look.drawText (g, text, area, token, colour, justification);
+        texts.push_back ({ text, token, area });
     }
 
-    static float textWidth (const juce::String& text, const TypeToken& token)
+    void box (const juce::String& name, juce::Rectangle<float> area) const
     {
-        return juce::GlyphArrangement::getStringWidth (font (token), text);
+        boxes.push_back ({ name, area });
     }
 
-    void paintHeader (juce::Graphics& g) const
+    void drawBay (juce::Graphics& g, juce::Rectangle<float> area, const char* name,
+                  const juce::String& title, juce::Rectangle<float>& content) const
     {
-        drawLabel (g, "EEF-JP8000", { 16.0f, 12.0f, 220.0f, title.lineHeight }, title, inkOnLight);
-        drawLabel (g, "STYLE TILE " + dot() + " MACHINED ALUMINIUM CONSOLE",
-               { 236.0f, 20.0f, 420.0f, micro.lineHeight }, micro, inkOnLightMuted);
-        drawLabel (g, "IBM PLEX SANS " + dot() + " 10.5 / 11.5 / 13 / 20 / 24 " + dot() + " 1:1",
-               { 700.0f, 20.0f, 484.0f, micro.lineHeight }, micro, inkOnLightMuted,
-               juce::Justification::centredRight);
+        look.drawBay (g, area);
+        box (name, area);
+        content = area.reduced ((float) bayPad);
+        placeText (g, title, content.removeFromTop (body.lineHeight), body, ink);
     }
 
-    void paintMaterialBand (juce::Graphics& g) const
+    float paintHeader (juce::Graphics& g) const
     {
-        // Chassis, bay, well and hairline material swatches.
-        look.drawChassisSwatch (g, { 16.0f, 56.0f, 148.0f, 44.0f });
-        look.drawBay (g, { 172.0f, 56.0f, 148.0f, 44.0f });
-        look.drawWell (g, { 328.0f, 56.0f, 112.0f, 44.0f });
-        look.drawBay (g, { 448.0f, 56.0f, 112.0f, 44.0f });
-        look.drawHairline (g, { 460.0f, 56.0f, 88.0f, 44.0f });
-
-        drawLabel (g, "CHASSIS " + dot() + " CONVEX", { 16.0f, 102.0f, 148.0f, micro.lineHeight },
-               micro, inkOnLightMuted, juce::Justification::centred);
-        drawLabel (g, "BAY " + dot() + " RECESSED", { 172.0f, 102.0f, 148.0f, micro.lineHeight },
-               micro, inkOnLightMuted, juce::Justification::centred);
-        drawLabel (g, "WELL " + dot() + " RECESSED", { 328.0f, 102.0f, 112.0f, micro.lineHeight },
-               micro, inkOnLightMuted, juce::Justification::centred);
-        drawLabel (g, "HAIRLINE " + dot() + " 1 PX", { 448.0f, 102.0f, 112.0f, micro.lineHeight },
-               micro, inkOnLightMuted, juce::Justification::centred);
-
-        // Sounding lamp on/off sample.
-        look.drawBay (g, { 568.0f, 56.0f, 100.0f, 44.0f });
-        look.drawLamp (g, { 582.0f, 73.5f, 9.0f, 9.0f }, true);
-        drawLabel (g, "ON", { 595.0f, 71.0f, 22.0f, micro.lineHeight }, micro, inkSecondary);
-        look.drawLamp (g, { 630.0f, 73.5f, 9.0f, 9.0f }, false);
-        drawLabel (g, "OFF", { 643.0f, 71.0f, 24.0f, micro.lineHeight }, micro, inkSecondary);
-        drawLabel (g, "LAMP " + dot() + " ON / OFF", { 568.0f, 102.0f, 100.0f, micro.lineHeight },
-               micro, inkOnLightMuted, juce::Justification::centred);
-
-        // Signal spine: six stations, four oscillator pips (two sounding).
-        drawLabel (g, "SIGNAL SPINE " + dot() + " 24 PX " + dot() + " 6 STATIONS " + dot() + " 4 PIPS",
-               { 684.0f, 48.0f, 500.0f, micro.lineHeight }, micro, inkOnLightMuted);
-        look.drawSpine (g, { 684.0f, 68.0f, 500.0f, 24.0f }, { true, true, false, false });
-        drawLabel (g, "2 SOUNDING (ACCENT) " + dot() + " 2 OFF (CONTROL BORDER)",
-               { 684.0f, 98.0f, 500.0f, micro.lineHeight }, micro, inkOnLightMuted);
+        const auto bounds = getLocalBounds().toFloat();
+        const float height = space3 + title.lineHeight + space3;
+        box ("header", { 0.0f, 0.0f, bounds.getWidth(), height - 1.0f });
+        placeText (g, "EEF-JP8000", { space4, space3, title.lineHeight * 7.0f, title.lineHeight },
+                   title, ink);
+        placeText (g, "EON AUDIO " + dot() + " STYLE TILE " + dot() + " NEO-RETRO TECHNICAL CONSOLE",
+                   { 232.0f, space3 + (title.lineHeight - micro.lineHeight) * 0.5f,
+                     520.0f, micro.lineHeight },
+                   micro, inkSecondary);
+        placeText (g, "IBM PLEX SANS " + dot() + " 10.5 / 11.5 / 13 / 20 / 24 " + dot() + " 1:1",
+                   { bounds.getRight() - space4 - 430.0f,
+                     space3 + (title.lineHeight - micro.lineHeight) * 0.5f, 430.0f, micro.lineHeight },
+                   micro, inkMuted, juce::Justification::centredRight);
+        return height;
     }
 
-    void paintDials (juce::Graphics& g) const
+    float paintMaterialBand (juce::Graphics& g, float bandY) const
     {
-        look.drawBay (g, { 16.0f, 126.0f, 1168.0f, 196.0f });
-        drawLabel (g, "DIAL GRADES", { 28.0f, 134.0f, 220.0f, body.lineHeight }, body, ink);
-        drawLabel (g, "270" + degree() + " PRINTED SCALE " + dot() + " KNURLED SKIRT " + dot()
-                      + " SATIN CAP " + dot() + " NO TEXT SHRINK",
-               { 420.0f, 136.0f, 752.0f, micro.lineHeight }, micro, inkMuted,
-               juce::Justification::centredRight);
-        look.drawHairline (g, { 28.0f, 156.0f, 1144.0f, 1.0f });
-
-        const float startX = 28.0f;
-        const float totalWidth = 1144.0f;
-        const auto cell = [startX, totalWidth] (int index)
+        const float swatchHeight = space6;
+        const float labelY = bandY + swatchHeight + space1;
+        const float labelHeight = micro.lineHeight;
+        const float bandBottom = labelY + labelHeight + 1.0f;
+        box ("material band", { 0.0f, bandY, 1200.0f, bandBottom - bandY });
+        const auto swatch = [&] (juce::Rectangle<float> area, const juce::String& name, auto&& paint)
         {
-            const float left = startX + totalWidth * (float) index / 6.0f;
-            const float right = startX + totalWidth * (float) (index + 1) / 6.0f;
-            return juce::Rectangle<float> (left, 0.0f, right - left, 0.0f);
+            paint (area);
+            box (name.getCharPointer(), area);
+            placeText (g, name, { area.getX(), labelY, area.getWidth(), labelHeight },
+                       compactCaption, inkMuted, juce::Justification::centred);
         };
-
-        struct Sample { juce::String stateLabel; const char* caption; const char* dragValue; DialGrade grade; EonLookAndFeel::State state; float proportion; bool bipolar; };
-        const std::array<Sample, 6> samples {{
-            { "HERO 92 " + dot() + " DEFAULT", "LEVEL", "", DialGrade::hero, EonLookAndFeel::State::normal, 0.64f, false },
-            { "PRIMARY 64 " + dot() + " HOVER", "COARSE", "", DialGrade::primary, EonLookAndFeel::State::hover, 0.72f, true },
-            { "STANDARD 52 " + dot() + " ACTIVE", "CUTOFF", "4.82 kHz", DialGrade::standard, EonLookAndFeel::State::active, 0.78f, false },
-            { "COMPACT 40 " + dot() + " FOCUS", "PULSE WIDTH", "", DialGrade::compact, EonLookAndFeel::State::focus, 0.55f, false },
-            { "COMPACT 40 " + dot() + " AUTOMATION", "LFO CUTOFF", "", DialGrade::compact, EonLookAndFeel::State::automation, 0.36f, false },
-            { "COMPACT 40 " + dot() + " DISABLED", "PHASE", "", DialGrade::compact, EonLookAndFeel::State::disabled, 0.58f, false },
-        }};
-
-        for (int index = 0; index < (int) samples.size(); ++index)
+        swatch ({ space4, bandY, 86.0f, swatchHeight }, "CHASSIS", [this, &g] (juce::Rectangle<float> a)
         {
-            const auto& sample = samples[(size_t) index];
-            const auto column = cell (index);
-            drawLabel (g, sample.stateLabel, { column.getX(), 160.0f, column.getWidth(), micro.lineHeight },
-                   micro, inkSecondary, juce::Justification::centred);
+            look.drawChassisSwatch (g, a);
+        });
+        swatch ({ 112.0f, bandY, 86.0f, swatchHeight }, "DECK / BAY", [this, &g] (juce::Rectangle<float> a)
+        {
+            look.drawBay (g, a);
+        });
+        swatch ({ 212.0f, bandY, 86.0f, swatchHeight }, "WELL", [this, &g] (juce::Rectangle<float> a)
+        {
+            look.drawWell (g, a, radiusInput);
+        });
+        swatch ({ 312.0f, bandY, 86.0f, swatchHeight }, "HAIRLINE", [this, &g] (juce::Rectangle<float> a)
+        {
+            for (int i = 0; i < 3; ++i)
+                look.drawHairline (g, { a.getX() + space2, a.getY() + space2 * (float) (i + 1), a.getWidth() - space4, 1.0f });
+            look.drawHairline (g, { a.getX() + a.getWidth() * 0.5f, a.getY() + space2,
+                                    a.getX() + a.getWidth() * 0.5f, a.getBottom() - space2 }, true);
+        });
+        swatch ({ 416.0f, bandY, 124.0f, swatchHeight }, "LAMP ON / OFF", [this, &g] (juce::Rectangle<float> a)
+        {
+            look.drawBay (g, a);
+            const float cy = a.getCentreY() - 4.5f;
+            look.drawLamp (g, { a.getX() + space3, cy, 9.0f, 9.0f }, true);
+            look.drawText (g, "ON", { a.getX() + 26.0f, a.getCentreY() - micro.lineHeight * 0.5f, 22.0f, micro.lineHeight },
+                           micro, inkSecondary);
+            look.drawLamp (g, { a.getX() + 60.0f, cy, 9.0f, 9.0f }, false);
+            look.drawText (g, "OFF", { a.getX() + 74.0f, a.getCentreY() - micro.lineHeight * 0.5f, 30.0f, micro.lineHeight },
+                           micro, inkSecondary);
+        });
 
-            const auto& spec = dialSpec (sample.grade);
-            const float top = 178.0f + (112.0f - (float) spec.rowHeight) * 0.5f;
-            look.drawDial (g, { column.getX(), top, column.getWidth(), (float) spec.rowHeight },
-                           sample.grade, sample.state, sample.caption, sample.proportion,
-                           sample.bipolar, sample.dragValue);
-        }
-
-        drawLabel (g, "REST 1.5 inkMuted " + dot() + " HOVER / FOCUS / AUTO 2.0 accent " + dot()
-                      + " ACTIVE 2.5 accent " + dot() + " DRAG VALUE accentHot " + dot()
-                      + " FOCUS RING 2 PX " + dot() + " AUTO UNDERLINE 2 PX",
-               { 28.0f, 298.0f, 1144.0f, micro.lineHeight }, micro, inkMuted);
+        placeText (g, "SIGNAL SPINE " + dot() + " 6 STATIONS " + dot() + " 4 OSC PIPS",
+                   { 568.0f, bandY + space1, 616.0f, micro.lineHeight }, compactCaption, inkMuted,
+                   juce::Justification::centredRight);
+        const juce::Rectangle<float> spine { 568.0f, bandY + space1 + micro.lineHeight + space1, 616.0f, (float) spineHeight };
+        box ("signal spine", spine);
+        look.drawSpine (g, spine, { true, true, false, false });
+        look.drawHairline (g, { space3, bandBottom, 1200.0f - space3 * 2.0f, 1.0f });
+        return bandBottom + space2;
     }
 
-    void paintKeysAndFields (juce::Graphics& g) const
-    {
-        // Keys: 5 × 64×36 on the light chassis.
-        drawLabel (g, "KEYS " + dot() + " 64" + times() + "36 " + dot() + " 5 STATES",
-               { 36.0f, 334.0f, 368.0f, micro.lineHeight }, micro, inkOnLightMuted);
-        struct KeySample { const char* label; const char* state; EonLookAndFeel::State style; };
-        const std::array<KeySample, 5> keys {{
-            { "INIT", "DEFAULT", EonLookAndFeel::State::normal },
-            { "SAVE", "HOVER", EonLookAndFeel::State::hover },
-            { "LOAD", "PRESSED", EonLookAndFeel::State::active },
-            { "INIT", "FOCUS", EonLookAndFeel::State::focus },
-            { "SAVE", "DISABLED", EonLookAndFeel::State::disabled },
-        }};
-        for (int index = 0; index < (int) keys.size(); ++index)
-        {
-            const auto& sample = keys[(size_t) index];
-            const float x = 36.0f + (float) index * 76.0f;
-            look.drawKey (g, { x, 354.0f, 64.0f, 36.0f }, sample.label, sample.style);
-            drawLabel (g, sample.state, { x - 4.0f, 396.0f, 72.0f, micro.lineHeight },
-                   micro, inkOnLightMuted, juce::Justification::centred);
-        }
+    static constexpr float tileLeft = space3;
+    static constexpr float tileRight = 1200.0f - space3;
+    static constexpr float narrowColumn = 304.0f;
+    static constexpr float wideColumn = 860.0f;
+    static constexpr float gap = space3;
 
-        // Combos: 5 × 128×36 dark recessed fields on the light chassis.
-        drawLabel (g, "COMBOS " + dot() + " 128" + times() + "36 " + dot() + " 5 STATES",
-               { 428.0f, 334.0f, 736.0f, micro.lineHeight }, micro, inkOnLightMuted);
+    float paintDials (juce::Graphics& g, float top) const
+    {
+        const float height = 188.0f;
+        const juce::Rectangle<float> bounds { tileLeft, top, wideColumn, height };
+        juce::Rectangle<float> content;
+        drawBay (g, bounds, "dial bay", "DIAL GRADES", content);
+        placeText (g, "270" + degree() + " SCALE " + dot() + " SINGLE TL LIGHT " + dot() + " 3 GRADES",
+                   content.removeFromTop (micro.lineHeight), compactCaption, inkMuted,
+                   juce::Justification::centredRight);
+        look.drawHairline (g, content.removeFromTop (1.0f));
+        content.removeFromTop (space2);
+
+        struct Sample
+        {
+            const char* stateName;
+            const char* caption;
+            const char* dragValue;
+            const char* sampleName;
+            DialGrade grade;
+            EonLookAndFeel::State state;
+            float proportion;
+            bool bipolar;
+            bool inactive;
+        };
+        const std::array<Sample, 7> samples {{
+            { "HERO 76", "LEVEL", "", "heroDial", DialGrade::hero, EonLookAndFeel::State::normal, 0.64f, false, false },
+            { "STANDARD 50", "COARSE", "", "standardDialHover", DialGrade::standard, EonLookAndFeel::State::hover, 0.72f, true, false },
+            { "STANDARD 50", "CUTOFF", "4.82 kHz", "standardDialDrag", DialGrade::standard, EonLookAndFeel::State::active, 0.78f, false, false },
+            { "UTILITY 40", "PULSE WIDTH", "", "utilityDialFocus", DialGrade::utility, EonLookAndFeel::State::focus, 0.55f, false, false },
+            { "UTILITY 40", "LFO CUTOFF", "", "utilityDialAuto", DialGrade::utility, EonLookAndFeel::State::automation, 0.36f, false, false },
+            { "UTILITY 40", "PHASE", "", "utilityDialInactive", DialGrade::utility, EonLookAndFeel::State::normal, 0.42f, false, true },
+            { "UTILITY 40", "LFO PITCH", "", "utilityDialDisabled", DialGrade::utility, EonLookAndFeel::State::disabled, 0.58f, false, false },
+        }};
+
+        const float cellWidth = content.getWidth() / (float) samples.size();
+        for (size_t index = 0; index < samples.size(); ++index)
+        {
+            const auto& sample = samples[index];
+            const float left = content.getX() + cellWidth * (float) index;
+            const auto labelArea = juce::Rectangle<float> (left, content.getY(), cellWidth, micro.lineHeight);
+            static constexpr std::array<const char*, 7> stateNames {
+                "NORMAL", "HOVER", "DRAG", "FOCUS", "AUTO", "INACTIVE", "DISABLED"
+            };
+            placeText (g, juce::String (sample.stateName) + " " + dot() + " " + stateNames[index],
+                       labelArea, compactCaption, inkSecondary, juce::Justification::centred);
+            const auto& spec = dialSpec (sample.grade);
+            const float rowTop = labelArea.getBottom() + space1;
+            const float dialTop = rowTop + (content.getBottom() - rowTop - (float) spec.rowHeight) * 0.5f;
+            const juce::Rectangle<float> dial { left, dialTop, cellWidth, (float) spec.rowHeight };
+            box (sample.sampleName, dial);
+            look.drawDial (g, dial, sample.grade, sample.state, sample.caption, sample.proportion,
+                           sample.bipolar, sample.dragValue, false, sample.inactive);
+            const auto caption = sample.state == EonLookAndFeel::State::active ? sample.dragValue : sample.caption;
+            texts.push_back ({ caption, spec.caption,
+                               dial.withTop (dial.getY() + spec.diameter).withHeight (spec.captionBand) });
+        }
+        return top + height + space2;
+    }
+
+    float paintControls (juce::Graphics& g, float top)
+    {
+        const float height = 188.0f;
+        const juce::Rectangle<float> bounds { tileRight - narrowColumn, top, narrowColumn, height };
+        juce::Rectangle<float> content;
+        drawBay (g, bounds, "controls bay", "KEYS / TABS / TOGGLES / COMBOS", content);
+
+        struct KeySample { const char* label; EonLookAndFeel::State style; bool destructive; bool focus; };
+        const std::array<KeySample, 6> keys {{
+            { "SAVE", EonLookAndFeel::State::normal, false, false },
+            { "LOAD", EonLookAndFeel::State::hover, false, false },
+            { "SAVE", EonLookAndFeel::State::active, false, false },
+            { "LOAD", EonLookAndFeel::State::focus, false, true },
+            { "SAVE", EonLookAndFeel::State::disabled, false, false },
+            { "INIT", EonLookAndFeel::State::hover, true, false },
+        }};
+        for (size_t index = 0; index < keys.size(); ++index)
+        {
+            const juce::Rectangle<float> key { content.getX() + (float) index * 48.0f, content.getY(), 40.0f, 24.0f };
+            box (keys[index].destructive ? "key INIT destructive" : "key", key);
+            look.drawKey (g, key, keys[index].label, keys[index].style, keys[index].destructive);
+        }
+        content.removeFromTop (24.0f + space1);
+
+        struct TabSample { const char* label; EonLookAndFeel::State style; bool active; bool sounding; bool autoDot; };
+        const std::array<TabSample, 4> tabs {{
+            { "OSC 1", EonLookAndFeel::State::normal, true, true, false },
+            { "OSC 2", EonLookAndFeel::State::normal, false, true, false },
+            { "OSC 3", EonLookAndFeel::State::normal, false, false, true },
+            { "OSC 4", EonLookAndFeel::State::focus, false, false, false },
+        }};
+        const float tabWidth = (content.getWidth() - space2 * 3.0f) / 4.0f;
+        for (size_t index = 0; index < tabs.size(); ++index)
+        {
+            const juce::Rectangle<float> tab { content.getX() + (float) index * (tabWidth + space2),
+                                               content.getY(), tabWidth, 26.0f };
+            box (tabs[index].active ? "tab active" : tabs[index].style == EonLookAndFeel::State::focus ? "tab focus" : "tab", tab);
+            look.drawTab (g, tab, tabs[index].label, tabs[index].style, tabs[index].active,
+                          tabs[index].sounding, tabs[index].autoDot);
+            texts.push_back ({ tabs[index].label, compactCaption,
+                               tab.withTrimmedLeft (space2 * 2.0f + 5.0f).withTrimmedRight (space2) });
+        }
+        content.removeFromTop (26.0f + space1);
+
+        struct ToggleSample { const char* label; EonLookAndFeel::State style; bool on; };
+        const std::array<ToggleSample, 3> toggles {{
+            { "SYNC", EonLookAndFeel::State::normal, false },
+            { "SYNC", EonLookAndFeel::State::normal, true },
+            { "SYNC", EonLookAndFeel::State::focus, true },
+        }};
+        for (size_t index = 0; index < toggles.size(); ++index)
+        {
+            const float width = (content.getWidth() - space2 * 2.0f) / 3.0f;
+            const juce::Rectangle<float> toggle { content.getX() + (float) index * (width + space2),
+                                                  content.getY(), width, 24.0f };
+            box ("toggle", toggle);
+            look.drawToggle (g, toggle, toggles[index].label, toggles[index].style, toggles[index].on);
+            texts.push_back ({ toggles[index].label, compactCaption,
+                               toggle.withTrimmedLeft (space3 + space1).withTrimmedRight (space2) });
+        }
+        content.removeFromTop (24.0f + space1);
         struct FieldSample { const char* caption; const char* value; EonLookAndFeel::State style; };
         const std::array<FieldSample, 5> fields {{
-            { "DEFAULT", "Analog", EonLookAndFeel::State::normal },
-            { "HOVER", "Square", EonLookAndFeel::State::hover },
-            { "OPEN / DOWN", "8x Ultra", EonLookAndFeel::State::active },
-            { "FOCUS", "SINE", EonLookAndFeel::State::focus },
-            { "DISABLED", "1x Eco", EonLookAndFeel::State::disabled },
+            { "DEFAULT", "Anlg", EonLookAndFeel::State::normal },
+            { "HOVER", "Sqr", EonLookAndFeel::State::hover },
+            { "OPEN", "8x", EonLookAndFeel::State::active },
+            { "FOCUS", "Sine", EonLookAndFeel::State::focus },
+            { "DISABLED", "1x", EonLookAndFeel::State::disabled },
         }};
-        for (int index = 0; index < (int) fields.size(); ++index)
+        const float fieldW = (content.getWidth() - space1 * 4.0f) / 5.0f;
+        const float fieldH = 34.0f;
+        for (size_t index = 0; index < fields.size(); ++index)
         {
-            const auto& sample = fields[(size_t) index];
-            const float x = 428.0f + (float) index * 152.0f;
-            drawLabel (g, sample.caption, { x, 354.0f, 128.0f, micro.lineHeight },
-                   micro, inkOnLightMuted, juce::Justification::centred);
-            look.drawField (g, { x, 372.0f, 128.0f, 36.0f }, sample.value, sample.style);
+            const float x = content.getX() + (float) index * (fieldW + space1);
+            const juce::Rectangle<float> field { x, content.getY(), fieldW, fieldH };
+            box ("field", field);
+            look.drawField (g, field, fields[index].value, fields[index].style, false);
+            const auto valueArea = field.withTrimmedLeft (space2).withTrimmedRight (space6);
+            texts.push_back ({ fields[index].value, compactCaption, valueArea });
+        }
+        return top + height + space2;
+    }
+
+    float paintDisplays (juce::Graphics& g, float top) const
+    {
+        const float height = 130.0f;
+        const juce::Rectangle<float> bounds { tileLeft, top, (tileRight - tileLeft - gap) - narrowColumn, height };
+        juce::Rectangle<float> content;
+        drawBay (g, bounds, "display bay", "LIVE DISPLAY PAINTERS", content);
+        placeText (g, "TPT TRANSFER " + dot() + " GAMMA ENVELOPES " + dot() + " 1-CYCLE WELLS",
+                   content.removeFromTop (micro.lineHeight), compactCaption, inkMuted,
+                   juce::Justification::centredRight);
+        content.removeFromTop (space1);
+
+        const float filterWidth = 200.0f;
+        const float envelopeWidth = 190.0f;
+        const float displayHeight = content.getHeight() - space1 - micro.lineHeight;
+
+        const auto filter = content.removeFromLeft (filterWidth);
+        placeText (g, "FILTER " + dot() + " LPF24", filter.withHeight (micro.lineHeight), compactCaption, inkSecondary);
+        const juce::Rectangle<float> filterWell { filter.getX(), filter.getY() + micro.lineHeight + space1,
+                                                  filterWidth, displayHeight };
+        box ("filter curve", filterWell);
+        eon::displays::FilterCurveState filterState;
+        filterState.mode = 3;
+        filterState.cutoffHz = 1800.0f;
+        filterState.resonance = 0.65f;
+        filterState.filterEnvAmount = 0.55f;
+        filterState.filterDrive = 0.4f;
+        filterState.keyTracking = 0.5f;
+        eon::displays::FilterCurvePainter::draw (g, filterWell, filterState);
+        content.removeFromLeft (space2);
+
+        const auto envelope = content.removeFromLeft (envelopeWidth);
+        placeText (g, "ENVELOPE " + dot() + " AMP + FLT", envelope.withHeight (micro.lineHeight), compactCaption, inkSecondary);
+        const juce::Rectangle<float> envWell { envelope.getX(), envelope.getY() + micro.lineHeight + space1,
+                                               envelopeWidth, displayHeight };
+        box ("envelope curve", envWell);
+        eon::displays::EnvelopeDisplayState envState;
+        envState.amp = { 0.008f, 0.35f, 0.72f, 0.45f };
+        envState.filter = { 0.02f, 0.22f, 0.28f, 0.55f };
+        envState.envCurve = 0.5f;
+        envState.filterEnvAmount = 0.55f;
+        eon::displays::EnvelopeCurvePainter::draw (g, envWell, envState);
+        content.removeFromLeft (space2);
+
+        placeText (g, "WAVES " + dot() + " 1 CYCLE",
+                   { content.getX(), content.getY(), content.getWidth(), micro.lineHeight },
+                   compactCaption, inkSecondary, juce::Justification::centred);
+        content.removeFromTop (micro.lineHeight + space1);
+        struct Wave { const char* label; int index; float pulseWidth; bool active; };
+        const std::array<Wave, 3> waves {{
+            { "SAW", 0, 0.5f, true },
+            { "SQR", 1, 0.28f, true },
+            { "ANLG", 4, 0.5f, false },
+        }};
+        const float eachWidth = (content.getWidth() - space2 * 2.0f) / 3.0f;
+        for (size_t index = 0; index < waves.size(); ++index)
+        {
+            const juce::Rectangle<float> waveWell { content.getX() + (float) index * (eachWidth + space2),
+                                                    content.getY(), eachWidth, content.getHeight() };
+            box ("wave well", waveWell);
+            eon::displays::WaveformPreview::drawWaveform (g, waveWell, waves[index].index, waves[index].pulseWidth, waves[index].active, waves[index].label);
+            // drawWaveform paints the tag; keep only its diagnostics box.
+            texts.push_back ({ waves[index].label, micro,
+                               waveWell.withHeight (micro.lineHeight + space1)
+                                   .withTrimmedLeft (space2).withTrimmedTop (space1) });
+        }
+        return top + height + space2;
+    }
+
+    void paintSpecimen (juce::Graphics& g, float top) const
+    {
+        const float height = 112.0f;
+        const juce::Rectangle<float> bounds { tileLeft, top, narrowColumn, height };
+        juce::Rectangle<float> content;
+        drawBay (g, bounds, "type bay", "TYPE SPECIMEN", content);
+        content.removeFromTop (space1);
+        struct Row { const char* tag; const TypeToken* token; const char* sample; const juce::Colour* colour; };
+        const std::array<Row, 6> rows {{
+            { "24", &title, "EEF-JP8000", &ink },
+            { "20", &value, "4.82 kHz", &accentHot },
+            { "13", &body, "OSC 1", &ink },
+            { "11.5", &eon::style::label, "CUTOFF", &ink },
+            { "10.5", &micro, "EON AUDIO", &inkSecondary },
+            { "compact", &compactCaption, "PULSE WIDTH", &ink },
+        }};
+        const float rowH = 24.0f;
+        for (size_t pair = 0; pair < 3; ++pair)
+        {
+            const float y = content.getY() + (float) pair * rowH;
+            const float nextY = y + rowH;
+            for (size_t side = 0; side < 2; ++side)
+            {
+                const auto& item = rows[pair * 2 + side];
+                const auto token = *item.token;
+                const float x = content.getX() + (side == 0 ? 0.0f : content.getWidth() * 0.5f);
+                const float w = content.getWidth() * 0.5f;
+                auto line = juce::Rectangle<float> (x, y, w, nextY - y);
+                const float tagW = item.token->size > 18.0f ? 22.0f : juce::String (item.tag) == "compact" ? 38.0f : 32.0f;
+                placeText (g, item.tag, line.removeFromLeft (tagW).withSizeKeepingCentre (tagW, micro.lineHeight),
+                           compactCaption, inkMuted);
+                look.drawText (g, item.sample, line, token, *item.colour);
+                texts.push_back ({ item.sample, token, line });
+            }
         }
     }
 
-    void paintSpecimen (juce::Graphics& g) const
+    void paintReadoutAndMeter (juce::Graphics& g, float top) const
     {
-        look.drawBay (g, { 16.0f, 420.0f, 456.0f, 164.0f });
-        drawLabel (g, "TYPE SPECIMEN", { 28.0f, 428.0f, 180.0f, body.lineHeight }, body, ink);
-        drawLabel (g, "5 SIZE STEPS " + dot() + " 2 WEIGHTS", { 240.0f, 430.0f, 220.0f, micro.lineHeight },
-               micro, inkMuted, juce::Justification::centredRight);
+        const float height = 112.0f;
+        const juce::Rectangle<float> bounds { tileRight - wideColumn, top, wideColumn, height };
+        juce::Rectangle<float> content;
+        drawBay (g, bounds, "readout bay", "READOUT + METER", content);
 
-        const float tokenX = 28.0f, sampleX = 132.0f, tokenW = 96.0f, sampleW = 328.0f;
-        const auto row = [&] (float y, const juce::String& tokenName, const TypeToken& token,
-                              const juce::String& sample, juce::Colour sampleColour)
+        const float width = 180.0f;
+        const float rowTop = content.getY();
+        const auto readout = [&] (float x, const juce::String& caption, bool presetPulse, bool activeDrag, const char* name)
         {
-            const float tokenTop = y + (token.lineHeight - micro.lineHeight) * 0.5f;
-            drawLabel (g, tokenName, { tokenX, tokenTop, tokenW, micro.lineHeight }, micro, inkMuted);
-            drawLabel (g, sample, { sampleX, y, sampleW, token.lineHeight }, token, sampleColour);
+            placeText (g, caption, { x, rowTop, width, micro.lineHeight }, compactCaption, inkSecondary);
+            const juce::Rectangle<float> well { x, rowTop + micro.lineHeight + space1, width, 48.0f };
+            box (name, well);
+            look.drawReadout (g, well, "CUTOFF", "1.80 kHz", presetPulse, activeDrag);
+
         };
+        readout (content.getX(), "READOUT " + dot() + " DEFAULT", false, false, "readoutDefault");
+        readout (content.getX() + 188.0f, "READOUT " + dot() + " ACTIVE DRAG", false, true, "readoutActiveDrag");
+        readout (content.getX() + 376.0f, "READOUT " + dot() + " PRESET PULSE", true, false, "readoutPresetPulse");
 
-        row (449.0f, "title " + dot() + " 24", title, "EEF-JP8000", ink);
-        row (479.0f, "value " + dot() + " 20", value, "4.82 kHz", ink);
-        row (503.0f, "body " + dot() + " 13", body, "OSCILLATOR 1", ink);
-        row (520.0f, "label " + dot() + " 11.5", eon::style::label, "CUTOFF", ink);
-        row (535.0f, "micro " + dot() + " 10.5", micro, "AOI YUME / QUALITY", inkSecondary);
-
-        // Both caption cuts side by side, token names set in micro.
-        const float captionY = 555.0f;
-        float x = 28.0f;
-        drawLabel (g, "captions", { x, captionY + 0.5f, 64.0f, micro.lineHeight }, micro, inkMuted);
-        x += 68.0f;
-        const auto inlineSample = [&] (const juce::String& tokenName, const TypeToken& token, const juce::String& sample)
-        {
-            const auto tag = tokenName;
-            drawLabel (g, tag, { x, captionY + 0.5f, textWidth (tag, micro) + 2.0f, micro.lineHeight }, micro, inkMuted);
-            x += textWidth (tag, micro) + 6.0f;
-            drawLabel (g, sample, { x, captionY, textWidth (sample, token) + 2.0f, token.lineHeight }, token, ink);
-            x += textWidth (sample, token) + 16.0f;
-        };
-        inlineSample ("compact 10.5", compactCaption, "PULSE WIDTH");
-        inlineSample ("standard 11.5", eon::style::label, "LFO CUTOFF");
-    }
-
-    void paintReadoutAndMeter (juce::Graphics& g) const
-    {
-        drawLabel (g, "READOUT + METER", { 488.0f, 420.0f, 240.0f, body.lineHeight }, body, inkOnLight);
-        drawLabel (g, "216" + times() + "48 WELLS " + dot() + " 12 SEGMENTS " + dot() + " 8 PX ROWS",
-               { 900.0f, 422.0f, 284.0f, micro.lineHeight }, micro, inkOnLightMuted,
-               juce::Justification::centredRight);
-
-        drawLabel (g, "READOUT " + dot() + " DEFAULT", { 488.0f, 444.0f, 216.0f, micro.lineHeight },
-               micro, inkOnLightMuted);
-        drawLabel (g, "READOUT " + dot() + " PRESET PULSE", { 728.0f, 444.0f, 216.0f, micro.lineHeight },
-               micro, inkOnLightMuted);
-        drawLabel (g, "METER " + dot() + " L 7/12 " + dot() + " R 11/12",
-               { 968.0f, 444.0f, 216.0f, micro.lineHeight }, micro, inkOnLightMuted);
-
-        look.drawReadout (g, { 488.0f, 464.0f, 216.0f, 48.0f }, "CUTOFF", "4.82 kHz", false);
-        look.drawReadout (g, { 728.0f, 464.0f, 216.0f, 48.0f }, "CUTOFF", "4.82 kHz", true);
-        look.drawMeter (g, { 968.0f, 464.0f, 216.0f, 48.0f }, 7, 11, 8, 10, false, true);
-
-        const std::array<juce::String, 4> notes {
-            "METER " + dot() + " 0" + enDash() + "8 meterNormal " + dot() + " 9" + enDash() + "10 warn " + dot() + " 11 clip " + dot() + " L 7/12 " + dot() + " R 11/12",
-            "PEAK HOLD = 2 PX accent TOP BAR " + dot() + " CLIP LATCH = LAST SEGMENT clip",
-            "READOUT " + dot() + " title inkMuted " + dot() + " value accentHot " + dot() + " PRESET PULSE = 1 PX accent BORDER (110 MS)",
-            "LAMP " + dot() + " ON accent / OFF controlBorder " + dot() + " SPINE pips 5" + times() + "5 " + dot() + " FOCUS = 2 PX accent RING"
-        };
-        for (size_t index = 0; index < notes.size(); ++index)
-            drawLabel (g, notes[index], { 488.0f, 520.0f + (float) index * 14.0f, 696.0f, micro.lineHeight },
-                   micro, inkOnLightMuted);
+        const float meterX = content.getX() + 580.0f;
+        placeText (g, "METER " + dot() + " L 7 / R 11", { meterX, rowTop, 194.0f, micro.lineHeight },
+                   compactCaption, inkSecondary);
+        const juce::Rectangle<float> meter { meterX, rowTop + micro.lineHeight + space1, 194.0f, 48.0f };
+        box ("meter", meter);
+        look.drawMeter (g, meter, 7, 11, 8, 10, false, true);
     }
 };
 }
@@ -258,6 +486,61 @@ private:
 //   EonMiniEEF_UIStyleTile [output.png] [--scale=1.5]
 int main (int argc, char** argv)
 {
+    auto selfCheck = []
+    {
+        constexpr float eps = 0.002f;
+        const juce::Rectangle<float> area { 0.0f, 0.0f, 200.0f, 90.0f };
+        auto close = [] (float a, float b) { return std::abs (a - b) < eps; };
+        if (! close (eon::displays::FilterCurvePainter::cutoffHzToX (area, 20.0f),
+                     eon::displays::FilterCurvePainter::plot (area).getX())
+            || ! close (eon::displays::FilterCurvePainter::cutoffHzToX (area, 20000.0f),
+                        eon::displays::FilterCurvePainter::plot (area).getRight())
+            || ! close (eon::displays::FilterCurvePainter::xToCutoffHz (
+                            area, eon::displays::FilterCurvePainter::cutoffHzToX (area, 1000.0f)), 1000.0f)
+            || ! close (eon::displays::FilterCurvePainter::resonanceToY (area, 0.0f),
+                        eon::displays::FilterCurvePainter::plot (area).getBottom())
+            || ! close (eon::displays::FilterCurvePainter::resonanceToY (area, 1.0f),
+                        eon::displays::FilterCurvePainter::plot (area).getY())
+            || ! close (eon::displays::FilterCurvePainter::yToResonance (area,
+                            eon::displays::FilterCurvePainter::resonanceToY (area, 0.63f)), 0.63f))
+            return 1;
+
+        eon::displays::FilterCurveState state;
+        state.mode = 0;
+        state.cutoffHz = 1000.0f;
+        state.resonance = 0.5f;
+        if (! close (eon::displays::FilterCurvePainter::magnitudeForFrequency (state, 1000.0f), -0.34f)
+            || ! close (eon::displays::FilterCurvePainter::magnitudeForFrequency (state, 20.0f), 0.0f))
+            return 1;
+        const float lpf24AtCutoff = eon::displays::FilterCurvePainter::magnitudeForFrequency (
+            [] { auto s = eon::displays::FilterCurveState {}; s.mode = 3; s.cutoffHz = 1000.0f; s.resonance = 0.5f; return s; }(),
+            1000.0f);
+        if (! close (lpf24AtCutoff, -6.36f))
+            return 1;
+        const float gamma = eon::displays::EnvelopeCurvePainter::gammaForCurve (0.5f);
+        if (! close (gamma, 2.5f)
+            || ! close (eon::displays::EnvelopeCurvePainter::shapedAttack (0.5f, gamma), 1.0f - std::pow (0.5f, 2.5f))
+            || ! close (eon::displays::EnvelopeCurvePainter::shapedDecay (0.25f, 0.4f, gamma),
+                        0.4f + 0.6f * std::pow (0.75f, 2.5f))
+            || ! close (eon::displays::EnvelopeCurvePainter::shapedRelease (0.2f, 0.4f, gamma), 0.4f * std::pow (0.8f, 2.5f)))
+            return 1;
+        const auto square = eon::displays::WaveformPreview::pathFor (area, 1, 5.0f);
+        if (square.getBounds().getCentreX() > area.getCentreX())
+            return 1;
+        if (! close (eon::displays::WaveformPreview::pathFor (area, 1, 0.5f).getBounds().getRight(), 200.0f))
+            return 1;
+        eon::displays::FilterCurveState guard = state;
+        guard.cutoffHz = 0.0f;
+        if (! std::isfinite (eon::displays::FilterCurvePainter::magnitudeForFrequency (guard, 1000.0f)))
+            return 1;
+        return 0;
+    };
+    if (selfCheck() != 0)
+    {
+        std::cerr << "display painter self-check failed\n";
+        return 1;
+    }
+
     const auto usage = []
     {
         std::cerr << "usage: EonMiniEEF_UIStyleTile [output.png] [--scale=<f>]\n";
@@ -321,6 +604,10 @@ int main (int argc, char** argv)
         return 1;
     }
 
+    const auto issues = tile.diagnostics();
+    if (issues.isNotEmpty())
+        std::cerr << issues;
+
     const auto output = juce::File::getCurrentWorkingDirectory().getChildFile (juce::String (outputPath));
     output.deleteFile();
     auto stream = output.createOutputStream();
@@ -328,5 +615,5 @@ int main (int argc, char** argv)
     const bool ok = stream != nullptr && png.writeImageToStream (snapshot, *stream);
     if (stream != nullptr)
         stream->flush();
-    return ok ? 0 : 1;
+    return ok && issues.isEmpty() ? 0 : 1;
 }

@@ -102,7 +102,7 @@ Validate the formats. `auval` needs the AU installed first:
 
 ```sh
 pluginval --strictness-level 10 --validate Build/EonMiniEEF_artefacts/Release/VST3/EEF-JP8000.vst3
-auval -v aumu MnEf EEFL
+auval -v aumu MnEf EONA
 ```
 
 Render the panel at any supported size:
@@ -123,7 +123,7 @@ Checked on 2026-12-27 with a local Release build on macOS 15.8 (Apple M1 Pro,
 | CTest: preset state and audio, real-time contract, numeric DSP, waveform harmonics, MIDI, editor layout | 6 of 6 passed |
 | `pluginval` 1.0.4, strictness 10, VST3 | Passed |
 | `pluginval` 1.0.4, strictness 10, AU | Passed |
-| `auval -v aumu MnEf EEFL` | Passed |
+| `auval -v aumu MnEf EONA` | Passed |
 
 Checked for the 2026-12-30 neo-retro console refactor with a local Release build: `cmake --build Build --parallel 4` exit 0, `ctest --test-dir Build --output-on-failure` 6 of 6 passed, `Build/EonMiniEEF_EditorContract` `PASS editor contract` (87/87 APVTS controls exposed, layouts at 1180×784 to 1600×1000, curve-drag and gesture safety), and `tools/ui-golden.sh` against the five new baselines all exit 0 with `differing=0` and `worst_delta=0`. Evidence and HSV accent coverage are in [`docs/ui/REVIEW.md`](docs/ui/REVIEW.md); design decisions are in [`docs/superpowers/specs/2026-12-30-ui-neo-retro-refactor.md`](docs/superpowers/specs/2026-12-30-ui-neo-retro-refactor.md).
 

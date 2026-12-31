@@ -93,7 +93,7 @@ cp -R Build/EonMiniEEF_artefacts/Release/AU/EEF-JP8000.component ~/Library/Audio
 
 ```sh
 pluginval --strictness-level 10 --validate Build/EonMiniEEF_artefacts/Release/VST3/EEF-JP8000.vst3
-auval -v aumu MnEf EEFL
+auval -v aumu MnEf EONA
 ```
 
 지원되는 임의 크기로 패널 이미지를 렌더링하려면:
@@ -113,7 +113,7 @@ Build/EonMiniEEF_UISnapshotAt 1280 840 panel.png
 | CTest: 프리셋 상태 및 오디오, 실시간 계약, 수치 DSP, 파형 배음, MIDI, 에디터 레이아웃 | 6 / 6 통과 |
 | `pluginval` 1.0.4, strictness 10, VST3 | 통과 |
 | `pluginval` 1.0.4, strictness 10, AU | 통과 |
-| `auval -v aumu MnEf EEFL` | 통과 |
+| `auval -v aumu MnEf EONA` | 통과 |
 
 2026-12-30 네오-레트로 콘솔 리디자인 로컬 Release 빌드에서 확인했습니다: `cmake --build Build --parallel 4` 종료 코드 0, `ctest --test-dir Build --output-on-failure` 6/6 통과, `Build/EonMiniEEF_EditorContract` `PASS editor contract` (컨트롤 87/87 APVTS 노출, 1180×784~1600×1000 레이아웃, 커브 드래그·제스처 안전성), 새 베이스라인 5종 골든 비교 `tools/ui-golden.sh` 전부 종료 코드 0·`differing=0`·`worst_delta=0`. 상세 근거와 HSV 악센트 커버리지는 [`docs/ui/REVIEW.md`](docs/ui/REVIEW.md), 설계 결정은 [`docs/superpowers/specs/2026-12-30-ui-neo-retro-refactor.md`](docs/superpowers/specs/2026-12-30-ui-neo-retro-refactor.md)에 있습니다.
 

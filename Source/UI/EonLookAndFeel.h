@@ -3,8 +3,20 @@
 #include <JuceHeader.h>
 #include "PanelStyle.h"
 
-// Production material and state system for the daylight console. The JUCE
+// Production material and state system for the neo-retro technical console. The JUCE
 // overrides and the standalone style tile call the same painters.
+namespace eon::style
+{
+inline void drawText (juce::Graphics& g, const juce::String& text, juce::Rectangle<float> area,
+                      const TypeToken& token, juce::Colour colour,
+                      juce::Justification justification = juce::Justification::centredLeft)
+{
+    g.setFont (font (token));
+    g.setColour (colour);
+    g.drawText (text, area, justification, false);
+}
+}
+
 class EonLookAndFeel final : public juce::LookAndFeel_V4
 {
 public:
@@ -47,18 +59,23 @@ public:
     void drawDial (juce::Graphics&, juce::Rectangle<float> area, eon::style::DialGrade grade,
                    State state, const juce::String& caption, float proportion,
                    bool bipolar = false, const juce::String& dragValue = {},
-                   bool automationPulse = false) const;
+                   bool automationPulse = false, bool inactiveRoute = false) const;
     void drawKey (juce::Graphics&, juce::Rectangle<float> area, const juce::String& labelText,
-                  State state) const;
+                  State state, bool destructive = false) const;
     void drawField (juce::Graphics&, juce::Rectangle<float> area, const juce::String& text,
                     State state, bool presetPulse = false) const;
     void drawReadout (juce::Graphics&, juce::Rectangle<float> area, const juce::String& titleText,
-                      const juce::String& valueText, bool presetPulse = false) const;
+                      const juce::String& valueText, bool presetPulse = false,
+                      bool activeDrag = false) const;
     void drawMeter (juce::Graphics&, juce::Rectangle<float> area, int leftLit, int rightLit,
                     int leftHold, int rightHold, bool leftClip, bool rightClip) const;
     void drawMeterChannel (juce::Graphics&, juce::Rectangle<float> area, const juce::String& channel,
                            int litSegments, int heldSegment, bool clipLatched) const;
     void drawLamp (juce::Graphics&, juce::Rectangle<float> area, bool on) const;
+    void drawTab (juce::Graphics&, juce::Rectangle<float> area, const juce::String& labelText,
+                  State state, bool tabActive, bool sounding, bool hiddenAutomation = false) const;
+    void drawToggle (juce::Graphics&, juce::Rectangle<float> area, const juce::String& labelText,
+                     State state, bool toggled) const;
 
     void drawText (juce::Graphics&, const juce::String& text, juce::Rectangle<float> area,
                    const eon::style::TypeToken& token, juce::Colour colour,

@@ -44,7 +44,10 @@ target_sources(EonMiniEEF PRIVATE
     Source/FactoryPresets.cpp Source/FactoryPresets.h
     Source/UI/PanelStyle.cpp Source/UI/PanelStyle.h
     Source/UI/EonLookAndFeel.cpp Source/UI/EonLookAndFeel.h
-    Source/UI/EditorLayout.h
+    Source/UI/ControlBinder.h
+    Source/UI/Sections/HeaderBar.cpp Source/UI/Sections/OscillatorSection.cpp
+    Source/UI/Sections/FilterSection.cpp Source/UI/Sections/EnvelopeSection.cpp
+    Source/UI/Sections/ModulationSection.cpp Source/UI/Sections/FxSection.cpp
     Source/Identifiers/ParamIDs.h)
 target_compile_features(EonMiniEEF PRIVATE cxx_std_20)
 target_compile_definitions(EonMiniEEF PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)

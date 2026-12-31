@@ -7,9 +7,9 @@ JUCE. It has four band-limited oscillators, up to eight unison layers per
 voice, a multimode filter with its own envelope, a four-slot modulation
 matrix, and delay, chorus and reverb on one screen.
 
-![Mini-EEF redesigned panel](docs/mini-eef-ui.png)
+![Mini-EEF 1280×840 neo-retro console panel: deep petrol-slate technical console with the EON AUDIO mark, OSC 1–4 tabs and a waveform preview, a draggable hero Filter Cutoff with a live TPT SVF curve, a dual AMP/FLT envelope curve, exposed LFO Sync/Division and Filter Key Tracking, and a 4-slot Mod Matrix with source and destination](docs/mini-eef-ui.png)
 
-Redesigned in December 2026: a light aluminium chassis with dark recessed bays, an OSC 1 hero section, and a SIGNAL SPINE under the header for the signal path and oscillator state at a glance.
+Redesigned in December 2026: a deep petrol-slate neo-retro technical console. It shows OSC 1–4 tabs with a waveform preview, a hero Filter Cutoff with a live TPT SVF curve you can drag, a dual AMP/FLT envelope curve, exposed LFO Sync/Division, Filter Key Tracking and all four Mod Matrix source/destination slots — all 87 APVTS controls on the panel — plus a SIGNAL SPINE under the header for the signal path and oscillator state. State images live in `docs/ui/baseline/` (1280×840).
 
 ## Download
 
@@ -38,21 +38,21 @@ other targets.
 
 ## Controls
 
+All 87 APVTS parameters are bound to panel controls (68 dials: 1 hero, 43 standard, 24 utility · 18 combos · 1 toggle; UI-only: 4 OSC tabs, PATCH, INIT, SAVE, LOAD).
+
 | Section | Controls |
 | --- | --- |
-| Oscillator 1 | Wave, level, coarse (±24 st), fine (±100 ct), phase, pan, pulse width |
-| OSC 2, 3, 4 | The same controls in compact rows. The SIGNAL SPINE OSC 1–4 pips are lit while the oscillator level is above zero |
-| Voice, unison, mix | Poly or mono, 1 to 8 unison layers, detune, spread, phase, drift, voice variance, noise, sub, sync, AM depth |
-| Amp envelope, filter envelope | Attack, decay, sustain, release for each, amp curve, bipolar filter amount |
-| Filter, output | LPF, HPF, BPF or LPF24, cutoff, resonance, filter drive, drive curve and amount, amp saturation, output |
-| Modulation | LFO shape, rate, cutoff and pitch depth, velocity, four matrix amounts |
-| Global FX | Wet, delay time, feedback and width, chorus depth, rate and mix, reverb mix and modulation |
-| Header | Live value readout, oversampling quality (1x, 2x, 4x, 8x), factory patch, INIT, SAVE, LOAD, output meter with peak hold and clip latch (click the meter to clear the latch) |
+| Oscillators (`01 OSCILLATORS`) | OSC 1–4 tabs switch the active oscillator; a shared waveform preview well draws its one-cycle shape. The active oscillator's Wave, level, coarse (±24 st), fine (±100 ct), phase, pan, pulse width and the Poly/Mono Voice combo. The SIGNAL SPINE OSC 1–4 pips are lit while the oscillator level is above zero |
+| Voice · unison · mix | Unison (1 to 8 layers), detune, spread, uni phase, drift, voice variance, noise, sub, sync, AM depth |
+| Envelopes (`03 ENVELOPES`) | Dual envelope display overlaying the AMP and FLT curves. AMP: attack, decay, sustain, release, env curve. FLT: F Atk, F Dec, F Sus, F Rel, bipolar F Amt |
+| Filter · drive · output (`02 FILTER · DRIVE · OUTPUT`) | LPF, HPF, BPF or LPF24 mode, hero Cutoff, Reso, Flt Drv, Key Track, live TPT SVF transfer curve (drag the curve horizontally/vertically to change Cutoff and Resonance together), Drive curve (Sym/Asym/Tube) and Drive, Sat, Output |
+| LFO & Mod Matrix (`04 LFO & MOD MATRIX`) | LFO Shape (Sine/Tri/S&H), LFO Sync toggle (Division is disabled while Sync is off), Division (4/1 to 1/4), LFO Rate, LFO Cutoff, LFO Pitch, Velocity, and 4 slots of Mod Source 1–4 (LFO, Amp Env, Velocity, Osc 1, Filter Env) → Mod Destination 1–4 (Pitch, Cutoff, Amp, Osc 2 FM, PWM) with bipolar Amount 1–4 |
+| Global FX (`05 GLOBAL FX · DELAY · CHORUS · REVERB`) | FX Wet, delay time/feedback/width, chorus depth/rate/mix, reverb, reverb modulation |
+| Header | `EON AUDIO` brand, live value readout, oversampling Quality (1x Eco, 2x Quality, 4x High, 8x Ultra), Patch, Init, Save, Load, output meter with peak hold and clip latch (click the meter to clear the latch) |
 
-The SIGNAL SPINE under the header shows the path `OSC 1–4 → FILTER → AMP → FX → DRIVE → OUT` and the oscillator level > 0 state.
+The SIGNAL SPINE under the header shows the path `OSC 1–4 → FILTER → AMP → FX → DRIVE → OUT` and the oscillator level > 0 state. A dot on an oscillator tab briefly lights when automation arrives for a hidden oscillator.
 
-Point at a dial to see its value in the header. While you drag, the dial's own
-caption also shows the value. Double-click a dial to reset it.
+Point at a dial to see its value in the header. While you drag, the active header value and the dial's own caption show the drag value. Double-click a dial to reset it. Dragging the filter curve opens and closes host gestures for both Cutoff and Resonance, and the drag ends only on a left-button release.
 
 ## Architecture
 
@@ -108,8 +108,10 @@ auval -v aumu MnEf EEFL
 Render the panel at any supported size:
 
 ```sh
-Build/EonMiniEEF_UISnapshotAt 1320 860 panel.png
+Build/EonMiniEEF_UISnapshotAt 1280 840 panel.png
 ```
+
+Sizes from 1180×784 to 1600×1000 are supported; `--scale=1.5`, `--preset=<index>` and `--osc=<1..4>` are optional.
 
 ## Validation
 
@@ -123,7 +125,9 @@ Checked on 2026-12-27 with a local Release build on macOS 15.8 (Apple M1 Pro,
 | `pluginval` 1.0.4, strictness 10, AU | Passed |
 | `auval -v aumu MnEf EEFL` | Passed |
 
-These gates do not cover DAW sessions or listening tests.
+Checked for the 2026-12-30 neo-retro console refactor with a local Release build: `cmake --build Build --parallel 4` exit 0, `ctest --test-dir Build --output-on-failure` 6 of 6 passed, `Build/EonMiniEEF_EditorContract` `PASS editor contract` (87/87 APVTS controls exposed, layouts at 1180×784 to 1600×1000, curve-drag and gesture safety), and `tools/ui-golden.sh` against the five new baselines all exit 0 with `differing=0` and `worst_delta=0`. Evidence and HSV accent coverage are in [`docs/ui/REVIEW.md`](docs/ui/REVIEW.md); design decisions are in [`docs/superpowers/specs/2026-12-30-ui-neo-retro-refactor.md`](docs/superpowers/specs/2026-12-30-ui-neo-retro-refactor.md).
+
+These gates do not cover DAW sessions or listening tests. The redesign gates did not re-run host/DAW loading, pluginval, auval or listening checks.
 
 ## License
 
@@ -136,8 +140,6 @@ and in `Assets/Fonts/OFL.txt`.
 ## Known limitations
 
 - Release builds are not signed with an Apple Developer ID and are not notarized.
-- Matrix source and destination, LFO sync and division, and filter key
-  tracking have no panel control. Set them through host automation or presets.
 - The PATCH menu shows Init when the editor opens, even if the session restored
   another sound.
 - Aftertouch, MIDI Learn and other MIDI CC mappings are not supported.
